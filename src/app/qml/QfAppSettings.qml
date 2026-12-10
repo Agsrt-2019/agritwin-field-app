@@ -294,7 +294,7 @@ Page {
         } else if (get(i).settingAlias === 'enableInfoCollection') {
           setProperty(i, 'isVisible', platformUtilities.capabilities & QfPlatformUtilities.SentryFramework ? true : false);
         } else if (get(i).settingAlias === 'showNews') {
-          setProperty(i, 'isVisible', Qfield.name.indexOf("QField") >= 0);
+          setProperty(i, 'isVisible', !agritwinBuild && Qfield.name.indexOf("QField") >= 0);
         } else {
           setProperty(i, 'isVisible', true);
         }
@@ -578,6 +578,7 @@ Page {
               }
 
               Label {
+                visible: !agritwinBuild
                 text: qsTr("Manage plugins")
                 font: QfTheme.defaultFont
                 color: QfTheme.mainTextColor
@@ -592,6 +593,7 @@ Page {
 
               QfToolButton {
                 id: showPluginManagerSettings
+                visible: !agritwinBuild
                 Layout.preferredWidth: QfTheme.toolButtonSize
                 Layout.preferredHeight: QfTheme.toolButtonSize
                 Layout.alignment: Qt.AlignVCenter

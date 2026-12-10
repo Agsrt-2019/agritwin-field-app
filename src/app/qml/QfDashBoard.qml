@@ -271,6 +271,7 @@ Drawer {
           QfToolButton {
             id: projectFolderButton
             objectName: "projectFolderButton"
+            visible: !agritwinBuild
             anchors.verticalCenter: parent.verticalCenter
             font: QfTheme.defaultFont
             iconSource: QfTheme.getThemeVectorIcon("ic_project_folder_black_24dp")

@@ -428,6 +428,11 @@ void QgisMobileapp::initDeclarative( QQmlEngine *engine )
 
 void QgisMobileapp::registerGlobalVariables()
 {
+#ifdef AGRITWIN_BUILD
+  rootContext()->setContextProperty( "agritwinBuild", true );
+#else
+  rootContext()->setContextProperty( "agritwinBuild", false );
+#endif
   // Calculate device pixels
   rootContext()->setContextProperty( "qgisProject", mProject );
   rootContext()->setContextProperty( "iface", mIface );
@@ -1036,7 +1041,11 @@ void QgisMobileapp::readProjectFile()
       skipPermission = QfCloudUtils::projectSetting( cloudProjectId, QStringLiteral( "userRoleOrigin" ), QStringLiteral( "public" ) ).toString() != QStringLiteral( "public" );
     }
 
-    mPluginManager->loadPlugin( projectPluginPath, tr( "Project Plugin" ), skipPermission, true );
+    mPluginManager->loadPlugin( projectPluginPath, tr( "Project Plugin" ), skipPermission, true
+#ifdef AGRITWIN_BUILD
+                                 , mProjectFilePath
+#endif
+                               );
   }
 }
 

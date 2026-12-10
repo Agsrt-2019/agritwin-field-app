@@ -99,7 +99,11 @@ class QfPluginManager : public QObject
      * Loads a plugin from \a pluginPath and registers it under \a pluginName.
      * Optionally skips permission checks and marks it as a project plugin.
      */
-    void loadPlugin( const QString &pluginPath, const QString &pluginName, bool skipPermissionCheck = false, bool isProjectPlugin = false );
+    void loadPlugin( const QString &pluginPath, const QString &pluginName, bool skipPermissionCheck = false, bool isProjectPlugin = false
+#ifdef AGRITWIN_BUILD
+                     , const QString &projectPath = QString()
+#endif
+                   );
 
     /**
      * Unloads the plugin loaded from \a pluginPath.
