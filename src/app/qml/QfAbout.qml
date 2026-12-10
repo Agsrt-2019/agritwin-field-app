@@ -46,7 +46,84 @@ Item {
         id: information
         spacing: 6
         width: aboutPanel.width - 40
-        height: Math.max(mainWindow.height - sponsorshipButton.height - linksButton.height - qfieldAppDirectoryLabel.height - aboutContainer.spacing * 3 - aboutContainer.anchors.topMargin - aboutContainer.anchors.bottomMargin - 10, qfieldPart.height + opengisPart.height + spacing)
+        height: Math.max(mainWindow.height - sponsorshipButton.height - linksButton.height - qfieldAppDirectoryLabel.height - aboutContainer.spacing * 3 - aboutContainer.anchors.topMargin - aboutContainer.anchors.bottomMargin - 10, (typeof agritwinBuild !== "undefined" && agritwinBuild) ? agritwinPart.height + qfieldPart.height + opengisPart.height + spacing * 2 : qfieldPart.height + opengisPart.height + spacing)
+
+        ColumnLayout {
+          id: agritwinPart
+          Layout.fillWidth: true
+          Layout.alignment: Qt.AlignHCenter
+          spacing: 4
+          visible: typeof agritwinBuild !== "undefined" && agritwinBuild
+
+          Item {
+            Layout.preferredWidth: 138
+            Layout.preferredHeight: 138
+            Layout.alignment: Qt.AlignHCenter
+            Image {
+              width: parent.width
+              height: parent.height
+              fillMode: Image.PreserveAspectFit
+              source: "qrc:/images/agritwin_logo.svg"
+              sourceSize.width: width * screen.devicePixelRatio
+              sourceSize.height: height * screen.devicePixelRatio
+            }
+          }
+
+          Label {
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            font: QfTheme.strongFont
+            color: QfTheme.light
+            text: "AgriTwin"
+          }
+
+          Label {
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            font: QfTheme.defaultFont
+            color: QfTheme.light
+            text: "by AGSRT · Avakaza Geoscience Research Technologies"
+            wrapMode: Text.WordWrap
+          }
+
+          Label {
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            font: QfTheme.defaultFont
+            color: QfTheme.light
+            textFormat: Text.RichText
+            text: '<a href="https://www.agsrt.com">www.agsrt.com</a>'
+            onLinkActivated: link => Qt.openUrlExternally(link)
+          }
+
+          Label {
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            font: QfTheme.tinyFont
+            color: QfTheme.secondaryTextColor
+            text: "Built on the open-source QField project by OPENGIS.ch. Not the official QField app."
+            wrapMode: Text.WordWrap
+          }
+
+          Label {
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            font: QfTheme.tinyFont
+            color: QfTheme.secondaryTextColor
+            text: "Licensed under the GNU GPL v2 or later."
+            wrapMode: Text.WordWrap
+          }
+
+          Label {
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            font: QfTheme.tinyFont
+            color: QfTheme.secondaryTextColor
+            textFormat: Text.RichText
+            text: '<a href="' + (typeof agritwinSourceUrl !== "undefined" ? agritwinSourceUrl : "") + '">Source code</a>'
+            onLinkActivated: link => Qt.openUrlExternally(link)
+          }
+        }
 
         ColumnLayout {
           id: qfieldPart
@@ -202,6 +279,7 @@ Item {
 
     MenuItem {
       text: qsTr('Changelog')
+      visible: !(typeof agritwinBuild !== "undefined" && agritwinBuild)
 
       font: QfTheme.defaultFont
       height: 48

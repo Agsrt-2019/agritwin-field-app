@@ -448,6 +448,10 @@ void QgisMobileapp::registerGlobalVariables()
   rootContext()->setContextProperty( "qfieldAuthRequestHandler", mAuthRequestHandler );
   rootContext()->setContextProperty( "trackingModel", mTrackingModel );
   rootContext()->setContextProperty( "markupManager", mMarkupManager );
+#ifdef AGRITWIN_BUILD
+  rootContext()->setContextProperty( "agritwinBuild", true );
+  rootContext()->setContextProperty( "agritwinSourceUrl", QString::fromUtf8( AGRITWIN_SOURCE_URL ) );
+#endif
   addImageProvider( QLatin1String( "legend" ), mLegendImageProvider );
   addImageProvider( QLatin1String( "asynclegend" ), mAsyncLegendImageProvider );
   addImageProvider( QLatin1String( "localfiles" ), mLocalFilesImageProvider );
