@@ -1,0 +1,5 @@
+[general]
+name=AgriTwin
+author=AGSRT
+description=AgriTwin field work
+version=1.0
