@@ -1,4 +1,5 @@
 ---
+# Build the AgriTwin APK on GitHub.
 # AgriTwin Android build (trimmed from upstream android.yml).
 # arm64 only, no Sentry, no OPENGIS.ch uploads or store deploys.
 # vcpkg binary cache: read OPENGIS.ch's public feed when possible, read/write our own
