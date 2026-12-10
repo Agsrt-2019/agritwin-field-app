@@ -124,6 +124,13 @@ set(WITH_SERIALPORT ON CACHE BOOL "Enable serial port support")
 set(WITH_NFC ON CACHE BOOL "Enable NFC support")
 set(WITH_TEXTTOSPEECH ON CACHE BOOL "Enabled text to speech support")
 
+# AgriTwin (AGSRT fork): one switch for all AgriTwin-only behaviour. Upstream default OFF.
+set(AGRITWIN_BUILD OFF CACHE BOOL "Build the AgriTwin-branded app")
+set(AGRITWIN_QFC_URL "" CACHE STRING "AgriTwin field server (QFieldCloud) URL trusted by AgriTwin builds")
+if(AGRITWIN_BUILD)
+  add_compile_definitions(AGRITWIN_BUILD AGRITWIN_QFC_URL="${AGRITWIN_QFC_URL}")
+endif()
+
 if(EMSCRIPTEN)
   foreach(_qfield_option WITH_BLUETOOTH WITH_SERIALPORT WITH_NFC WITH_TEXTTOSPEECH)
     if(${_qfield_option})
