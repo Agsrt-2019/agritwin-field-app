@@ -114,7 +114,11 @@ jobs:
       - name: Download sentry headers (needed by the build even with Sentry off)
         run: |
           mkdir /tmp/sentry-android-ndk
-          curl -fsSL --retry 6 --retry-all-errors --retry-delay 20 https://repo1.maven.org/maven2/io/sentry/sentry-android-ndk/7.22.6/sentry-android-ndk-7.22.6.aar -o /tmp/sentry.zip
+          P=io/sentry/sentry-android-ndk/7.22.6/sentry-android-ndk-7.22.6.aar
+          for base in https://maven-central.storage-download.googleapis.com/maven2 https://repo1.maven.org/maven2; do
+            curl -fsSL --retry 4 --retry-all-errors --retry-delay 15 "$base/$P" -o /tmp/sentry.zip && break
+          done
+          echo "7f2e7260729add9223f2ecca61db8fd8a52acc757920a6d5fc0aff0f9d65fa38  /tmp/sentry.zip" | sha256sum -c -
           unzip -q /tmp/sentry.zip -d /tmp/sentry-android-ndk
 
       - name: Configure vcpkg binary cache
