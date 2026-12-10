@@ -454,7 +454,6 @@ void QgisMobileapp::registerGlobalVariables()
   rootContext()->setContextProperty( "trackingModel", mTrackingModel );
   rootContext()->setContextProperty( "markupManager", mMarkupManager );
 #ifdef AGRITWIN_BUILD
-  rootContext()->setContextProperty( "agritwinBuild", true );
   rootContext()->setContextProperty( "agritwinSourceUrl", QString::fromUtf8( AGRITWIN_SOURCE_URL ) );
 #endif
   addImageProvider( QLatin1String( "legend" ), mLegendImageProvider );
