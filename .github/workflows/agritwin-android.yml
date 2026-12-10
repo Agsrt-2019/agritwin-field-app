@@ -9,11 +9,24 @@ on:
   push:
     branches:
       - 'agritwin/**'
+    tags:
+      - 'agritwin-v*'
   workflow_dispatch:
+    inputs:
+      release:
+        description: Build a release APK from the selected agritwin-v* tag
+        type: boolean
+        required: false
+        default: false
+      tag:
+        description: Tag to build for a manual release (for example agritwin-v0.1.0)
+        type: string
+        required: false
 
 concurrency:
+  # Never cancel a release run when another ref starts a build.
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -23,7 +36,11 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 355
+    permissions:
+      contents: ${{ startsWith(github.ref, 'refs/tags/agritwin-v') && 'write' || 'read' }}
+      packages: write
     env:
+      AGRITWIN_RELEASE: ${{ (startsWith(github.ref, 'refs/tags/agritwin-v') && github.event_name == 'push') || (github.event_name == 'workflow_dispatch' && inputs.release) }}
       TRIPLET: arm64-android
       BUILD_TYPE: Release
       CMAKE_BUILD_DIR: /home/runner/builddir
@@ -44,6 +61,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7.0.1
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release && inputs.tag != '' && inputs.tag || github.ref }}
           submodules: recursive
 
       - name: Check AgriTwin theme
@@ -117,9 +135,28 @@ jobs:
         env:
           WORKSPACE: ${{ github.workspace }}
         run: |
-          export APP_VERSION="v0.0.${{ github.run_number }}"
-          export APK_VERSION_CODE="${{ github.run_number }}"
-          export APP_VERSION_STR="0.0.${{ github.run_number }} - AgriTwin dev"
+          if [ "$AGRITWIN_RELEASE" = "true" ]; then
+            if [[ "$GITHUB_REF" == refs/tags/agritwin-v* ]]; then
+              TAG="${GITHUB_REF#refs/tags/}"
+            else
+              TAG="${{ inputs.tag }}"
+            fi
+            if [[ ! "$TAG" =~ ^agritwin-v([0-9]{1,2})\.([0-9]{1,2})\.([0-9]{1,2})$ ]]; then
+              echo "::error::Release tag must match agritwin-vMAJOR.MINOR.PATCH with each component from 0 to 99 (received: '$TAG')."
+              exit 1
+            fi
+            MAJOR="${BASH_REMATCH[1]}"; MINOR="${BASH_REMATCH[2]}"; PATCH="${BASH_REMATCH[3]}"
+            APP_VERSION="v${MAJOR}.${MINOR}.${PATCH}"
+            APP_VERSION_STR="${MAJOR}.${MINOR}.${PATCH}"
+            APK_VERSION_CODE="$((10#$MAJOR * 10000 + 10#$MINOR * 100 + 10#$PATCH))"
+            echo "AGRITWIN_APK_NAME=agritwin-${APP_VERSION_STR}.apk" >> "$GITHUB_ENV"
+          else
+            APP_VERSION="v0.0.${GITHUB_RUN_NUMBER}"
+            APP_VERSION_STR="0.0.${GITHUB_RUN_NUMBER} - AgriTwin dev"
+            APK_VERSION_CODE="$GITHUB_RUN_NUMBER"
+            echo "AGRITWIN_APK_NAME=agritwin-test-${GITHUB_RUN_NUMBER}.apk" >> "$GITHUB_ENV"
+          fi
+          export APP_VERSION APK_VERSION_CODE APP_VERSION_STR
           cmake -S "${{ github.workspace }}" \
                 -B "${CMAKE_BUILD_DIR}" \
                 -G Ninja \
@@ -160,7 +197,30 @@ jobs:
       - name: Check APK branding
         run: bash agritwin/tests/check_branding.sh /tmp/out/*.apk
 
+      - name: Sign release APK
+        if: env.AGRITWIN_RELEASE == 'true'
+        env:
+          RELEASE_KS_B64: ${{ secrets.AGRITWIN_RELEASE_KEYSTORE_B64 }}
+          RELEASE_KS_PASS: ${{ secrets.AGRITWIN_RELEASE_KEYSTORE_PASS }}
+          RELEASE_KEY_ALIAS: ${{ secrets.AGRITWIN_RELEASE_KEY_ALIAS }}
+        run: |
+          if [ -z "$RELEASE_KS_B64" ] || [ -z "$RELEASE_KS_PASS" ] || [ -z "$RELEASE_KEY_ALIAS" ]; then
+            echo "::error::Release signing requires AGRITWIN_RELEASE_KEYSTORE_B64, AGRITWIN_RELEASE_KEYSTORE_PASS, and AGRITWIN_RELEASE_KEY_ALIAS."
+            exit 1
+          fi
+          BT="$ANDROID_SDK_ROOT/build-tools/35.0.1"
+          printf '%s' "$RELEASE_KS_B64" | base64 -d > /tmp/release.p12
+          KS_PASS="$(printf '%s' "$RELEASE_KS_PASS" | tr -d '\r\n')"
+          for f in /tmp/out/*.apk; do
+            "$BT/zipalign" -f -p 4 "$f" /tmp/aligned.apk
+            "$BT/apksigner" sign --ks /tmp/release.p12 --ks-type PKCS12 --ks-key-alias "$RELEASE_KEY_ALIAS" --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" --out "/tmp/out/$AGRITWIN_APK_NAME" /tmp/aligned.apk
+            "$BT/apksigner" verify --print-certs "/tmp/out/$AGRITWIN_APK_NAME"
+            rm -f "$f"
+          done
+          rm -f /tmp/release.p12
+
       - name: Sign test APK
+        if: env.AGRITWIN_RELEASE != 'true'
         env:
           TEST_KS_B64: ${{ secrets.AGRITWIN_TEST_KEYSTORE_B64 }}
           TEST_KS_PASS: ${{ secrets.AGRITWIN_TEST_KEYSTORE_PASS }}
@@ -189,6 +249,17 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: agritwin-${{ env.TRIPLET }}-${{ github.run_number }}
+          name: ${{ env.AGRITWIN_APK_NAME }}
           path: /tmp/out/*.apk
           if-no-files-found: error
+
+      - name: Attach APK to GitHub Release
+        if: env.AGRITWIN_RELEASE == 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/agritwin-v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$TAG" --notes "AgriTwin release $TAG"
+          fi
+          gh release upload "$TAG" "/tmp/out/$AGRITWIN_APK_NAME" --clobber

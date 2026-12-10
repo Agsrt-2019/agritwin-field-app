@@ -21,3 +21,8 @@ git merge vX.Y.Z
 Then review `AGRITWIN_PATCHES.md` and re-check every listed patch against the
 new upstream files. Run the local checks documented in the task workflow before
 relying on the next Android CI build.
+
+## Release and device verification
+
+- [Release instructions](RELEASING.md)
+- [Phase 1 device checklist](DEVICE_CHECKLIST.md)
