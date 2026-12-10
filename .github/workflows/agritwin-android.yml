@@ -168,7 +168,7 @@ jobs:
           BT="$ANDROID_SDK_ROOT/build-tools/35.0.1"
           if [ -n "$TEST_KS_B64" ]; then
             echo "$TEST_KS_B64" | base64 -d > /tmp/test.p12
-            KS_PASS="$TEST_KS_PASS"
+            KS_PASS="$(printf '%s' "$TEST_KS_PASS" | tr -d '\r\n')"
             echo "Signing with the stored AgriTwin test key"
           else
             KS_PASS=$(openssl rand -hex 16)
