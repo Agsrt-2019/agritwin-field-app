@@ -24,7 +24,11 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QRegularExpression>
+#ifdef AGRITWIN_BUILD
 #include <QSettings>
+#include "qfcloudconnection.h"
+#include "qfcloudutils.h"
+#endif
 #include <qgsmessagelog.h>
 #include <qgsnetworkaccessmanager.h>
 #include <qgsziputils.h>
@@ -48,7 +52,11 @@ QList<QfPluginInformation> QfPluginManager::availableAppPlugins() const
   return mPluginModel->availableAppPlugins();
 }
 
-void QfPluginManager::loadPlugin( const QString &pluginPath, const QString &pluginName, bool skipPermissionCheck, bool isProjectPlugin )
+void QfPluginManager::loadPlugin( const QString &pluginPath, const QString &pluginName, bool skipPermissionCheck, bool isProjectPlugin
+#ifdef AGRITWIN_BUILD
+                                 , const QString &projectPath
+#endif
+                               )
 {
   QSettings settings;
   QString pluginKey = pluginPath;
@@ -68,7 +76,23 @@ void QfPluginManager::loadPlugin( const QString &pluginPath, const QString &plug
     }
   }
 
-  if ( !skipPermissionCheck && !permissionGranted )
+  bool trustedAgriTwinCloudProject = false;
+#ifdef AGRITWIN_BUILD
+  if ( isProjectPlugin )
+  {
+    const QString cloudProjectId = QfCloudUtils::getProjectId( projectPath );
+    if ( !cloudProjectId.isEmpty() )
+    {
+      QString configuredUrl = QSettings().value( QStringLiteral( "/QFieldCloud/url" ), QfCloudConnection::defaultUrl() ).toString();
+      QString trustedUrl = QString::fromUtf8( AGRITWIN_QFC_URL );
+      while ( configuredUrl.endsWith( QChar( '/' ) ) ) configuredUrl.chop( 1 );
+      while ( trustedUrl.endsWith( QChar( '/' ) ) ) trustedUrl.chop( 1 );
+      trustedAgriTwinCloudProject = configuredUrl.compare( trustedUrl, Qt::CaseInsensitive ) == 0;
+    }
+  }
+#endif
+
+  if ( !skipPermissionCheck && !permissionGranted && !trustedAgriTwinCloudProject )
   {
     mPermissionRequestPluginPath = pluginPath;
     emit pluginPermissionRequested( pluginName, isProjectPlugin );

@@ -40,6 +40,7 @@ import org.qfield.app
  */
 ApplicationWindow {
   id: mainWindow
+  property bool agritwinBuildEnabled: agritwinBuild
   objectName: 'mainWindow'
   visible: true
   flags: Qt.platform.os === "ios" || Qt.platform.os === "android" ? Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint : Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint | (sceneBorderless ? Qt.FramelessWindowHint : 0)
@@ -5608,8 +5609,9 @@ ApplicationWindow {
     id: welcomeScreen
     objectName: "welcomeScreen"
     visible: !iface.hasProjectOnLaunch()
+    agritwinBuild: agritwinBuildEnabled
 
-    showNews: qfieldSettings.showNews
+    showNews: !agritwinBuildEnabled && qfieldSettings.showNews
     model: QfRecentProjectListModel {
       id: recentProjectListModel
     }

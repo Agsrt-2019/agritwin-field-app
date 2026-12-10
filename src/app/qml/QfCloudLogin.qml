@@ -93,7 +93,7 @@ Item {
       id: serverUrlLabel
       objectName: "serverUrlLabel"
       Layout.fillWidth: true
-      visible: cloudConnection.status === QfCloudConnection.Disconnected && (cloudConnection.url !== cloudConnection.defaultUrl || isServerUrlEditingActive)
+      visible: !agritwinBuild && cloudConnection.status === QfCloudConnection.Disconnected && (cloudConnection.url !== cloudConnection.defaultUrl || isServerUrlEditingActive)
       text: qsTr("%1Server URL\n(Leave empty to use the default server)").arg(cloudConnection.serverInformation.whitelabel.siteTitle !== '' ? cloudConnection.serverInformation.whitelabel.siteTitle + ' ' : '')
       horizontalAlignment: Text.AlignHCenter
       font: QfTheme.defaultFont
@@ -106,7 +106,7 @@ Item {
       objectName: "serverUrlComboBox"
       Layout.fillWidth: true
       Layout.bottomMargin: 10
-      visible: cloudConnection.status === QfCloudConnection.Disconnected && (prefixUrlWithProtocol(cloudConnection.url) !== cloudConnection.defaultUrl || isServerUrlEditingActive)
+      visible: !agritwinBuild && cloudConnection.status === QfCloudConnection.Disconnected && (prefixUrlWithProtocol(cloudConnection.url) !== cloudConnection.defaultUrl || isServerUrlEditingActive)
       enabled: visible
       font: QfTheme.defaultFont
       editable: true
@@ -132,7 +132,7 @@ Item {
         id: serverUrlField
 
         inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase | Qt.ImhPreferLowercase
-        visible: cloudConnection.status === QfCloudConnection.Disconnected
+        visible: !agritwinBuild && cloudConnection.status === QfCloudConnection.Disconnected
         enabled: visible
         font: QfTheme.defaultFont
         horizontalAlignment: Text.AlignLeft
@@ -295,7 +295,7 @@ Item {
       objectName: "createAccountButton"
       Layout.fillWidth: true
       text: qsTr("Create an account")
-      visible: Qt.platform.os !== "ios" && cloudConnection.status === QfCloudConnection.Disconnected && cloudConnection.serverInformation.signupUrl !== ''
+      visible: !agritwinBuild && Qt.platform.os !== "ios" && cloudConnection.status === QfCloudConnection.Disconnected && cloudConnection.serverInformation.signupUrl !== ''
       bgcolor: "transparent"
       color: QfTheme.cloudColor
       borderColor: QfTheme.cloudColor
@@ -343,7 +343,7 @@ Item {
     id: registrationLoader
     width: qfieldCloudLogin.width
     height: item ? Math.max(item.implicitHeight, qfieldCloudLogin.availableHeight) : 0
-    active: qfieldCloudLogin.isRegistrationVisible
+    active: !agritwinBuild && qfieldCloudLogin.isRegistrationVisible
 
     sourceComponent: Component {
       QfCloudRegister {

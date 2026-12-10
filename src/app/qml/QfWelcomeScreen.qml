@@ -14,6 +14,7 @@ Page {
 
   property bool firstShown: false
   property bool showNews: false
+  property bool agritwinBuild: false
 
   property alias model: table.model
 
@@ -183,7 +184,7 @@ Page {
 
       QfWelcomeCard {
         id: newsView
-        visible: newsParser.items.length > 0 && !(feedbackView.visible && !feedbackView.collapsed) && !(collectionView.visible && !collectionView.collapsed)
+        visible: !welcomeScreen.agritwinBuild && newsParser.items.length > 0 && !(feedbackView.visible && !feedbackView.collapsed) && !(collectionView.visible && !collectionView.collapsed)
         interactive: count > 1
         uniformHeight: true
 
@@ -227,7 +228,7 @@ Page {
 
       PageIndicator {
         id: newsPageIndicator
-        visible: newsView.count > 1
+        visible: !welcomeScreen.agritwinBuild && newsView.count > 1
 
         Layout.topMargin: 6
         Layout.bottomMargin: 8
@@ -456,6 +457,7 @@ Page {
             QfWelcomeAction {
               id: welcomeActionLocalProjects
               objectName: "welcomeActionLocalProjects"
+              visible: !welcomeScreen.agritwinBuild
               width: welcomeActionsContainer.itemWidth
               iconSource: QfTheme.getThemeVectorIcon("ic_folder_open_black_24dp")
               iconColor: QfTheme.mainColor
@@ -469,6 +471,7 @@ Page {
             QfWelcomeAction {
               id: welcomeActionNewProject
               objectName: "welcomeActionNewProject"
+              visible: !welcomeScreen.agritwinBuild
               width: welcomeActionsContainer.itemWidth
               iconSource: QfTheme.getThemeVectorIcon("ic_add_white_24dp")
               iconColor: QfTheme.mainColor
@@ -481,7 +484,7 @@ Page {
             id: recentText
             Layout.fillWidth: true
             Layout.topMargin: 18
-            visible: table.count > 0
+            visible: !welcomeScreen.agritwinBuild && table.count > 0
             text: qsTr("Recently Opened")
             font.pointSize: QfTheme.tipFont.pointSize
             font.bold: true
@@ -491,6 +494,7 @@ Page {
           }
 
           Rectangle {
+            visible: !welcomeScreen.agritwinBuild
             Layout.fillWidth: true
             Layout.preferredHeight: table.height
             color: "transparent"
