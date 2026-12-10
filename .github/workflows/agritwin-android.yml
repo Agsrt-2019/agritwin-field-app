@@ -74,6 +74,11 @@ jobs:
           sudo /tmp/cmakeinstall.sh --prefix=/usr/local --exclude-subdir
           rm /tmp/cmakeinstall.sh
 
+      - name: Install CMake 3.29 and Ninja (same versions upstream builds with)
+        uses: lukka/get-cmake@latest
+        with:
+          cmakeVersion: 3.29.0
+
       - name: Download sentry headers (needed by the build even with Sentry off)
         run: |
           mkdir /tmp/sentry-android-ndk
