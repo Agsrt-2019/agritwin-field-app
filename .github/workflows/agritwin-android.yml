@@ -1,0 +1,145 @@
+---
+# AgriTwin Android build (trimmed from upstream android.yml).
+# arm64 only, no Sentry, no OPENGIS.ch uploads or store deploys.
+# vcpkg binary cache: read OPENGIS.ch's public feed when possible, read/write our own
+# GitHub Packages feed so every finished library is kept even if a run times out.
+name: AgriTwin Android
+on:
+  push:
+    branches:
+      - 'agritwin/**'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    env:
+      TRIPLET: arm64-android
+      BUILD_TYPE: Release
+      CMAKE_BUILD_DIR: /home/runner/builddir
+      FEED_OWN: https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json
+      FEED_UPSTREAM: https://nuget.pkg.github.com/opengisch/index.json
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          submodules: recursive
+
+      - name: Reclaim disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
+          df -h .
+
+      - name: Prepare variables
+        run: |
+          NDK_VERSION=29.0.14206865
+          echo "JAVA_HOME=${JAVA_HOME_17_X64}" >> $GITHUB_ENV
+          echo "ANDROID_BUILD_TOOLS_VERSION=35.0.1" >> $GITHUB_ENV
+          echo "ANDROID_NDK_VERSION=${NDK_VERSION}" >> $GITHUB_ENV
+          echo "ANDROID_NDK=/usr/local/lib/android/sdk/ndk/${NDK_VERSION}" >> $GITHUB_ENV
+          echo "ANDROID_NDK_HOME=/usr/local/lib/android/sdk/ndk/${NDK_VERSION}" >> $GITHUB_ENV
+          echo "ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/${NDK_VERSION}" >> $GITHUB_ENV
+          echo "ndk.dir=/usr/local/lib/android/sdk/ndk/${NDK_VERSION}" >> local.properties
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Install Mono (for NuGet)
+        run: |
+          sudo apt install -y ca-certificates gnupg
+          sudo gpg --homedir /tmp --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/mono-official-archive-keyring.gpg --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys 3FA7E0328081BFF6A14DA29AA6A19B38D3D831EF
+          sudo chmod +r /usr/share/keyrings/mono-official-archive-keyring.gpg
+          echo "deb [signed-by=/usr/share/keyrings/mono-official-archive-keyring.gpg] https://download.mono-project.com/repo/ubuntu stable-focal main" | sudo tee /etc/apt/sources.list.d/mono-official-stable.list
+          sudo apt update
+          sudo apt install -y mono-devel
+
+      - name: Prepare build env
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gperf autopoint '^libxcb.*-dev' libxrandr-dev libx11-xcb-dev libsm-dev libegl1-mesa-dev libglu1-mesa-dev libxrender-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-dev autoconf-archive libgstreamer-gl1.0-0 libgstreamer-plugins-base1.0-0 libfuse2 libcups2-dev nasm libltdl-dev libbluetooth-dev ninja-build
+          wget -q https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-linux-x86_64.sh -O /tmp/cmakeinstall.sh
+          chmod +x /tmp/cmakeinstall.sh
+          sudo /tmp/cmakeinstall.sh --prefix=/usr/local --exclude-subdir
+          rm /tmp/cmakeinstall.sh
+
+      - name: Download sentry headers (needed by the build even with Sentry off)
+        run: |
+          mkdir /tmp/sentry-android-ndk
+          wget -q https://repo1.maven.org/maven2/io/sentry/sentry-android-ndk/7.22.6/sentry-android-ndk-7.22.6.aar -O /tmp/sentry.zip
+          unzip -q /tmp/sentry.zip -d /tmp/sentry-android-ndk
+
+      - name: Configure vcpkg binary cache
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          wget -q https://dist.nuget.org/win-x86-commandline/latest/nuget.exe -O /tmp/nuget.exe
+          NUGET_EXE=/tmp/nuget.exe
+          CFG=$HOME/agritwin-NuGet.Config
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<configuration><packageSources><clear /></packageSources></configuration>\n' > "$CFG"
+          mono "$NUGET_EXE" sources add -Name own -Source "$FEED_OWN" -Username "${{ github.repository_owner }}" -Password "$GH_TOKEN" -StorePasswordInClearText -ConfigFile "$CFG"
+          mono "$NUGET_EXE" config -Set defaultPushSource="$FEED_OWN" -ConfigFile "$CFG"
+          mono "$NUGET_EXE" setapikey "$GH_TOKEN" -Source "$FEED_OWN" -ConfigFile "$CFG"
+          mono "$NUGET_EXE" sources add -Name upstream -Source "$FEED_UPSTREAM" -Username "${{ github.repository_owner }}" -Password "$GH_TOKEN" -StorePasswordInClearText -ConfigFile "$CFG"
+          echo "VCPKG_BINARY_SOURCES=clear;nugetconfig,$CFG,readwrite;nugettimeout,3600" >> $GITHUB_ENV
+
+      - name: Install dependencies and generate project files
+        env:
+          WORKSPACE: ${{ github.workspace }}
+        run: |
+          export APP_VERSION="v0.0.${{ github.run_number }}"
+          export APK_VERSION_CODE="${{ github.run_number }}"
+          export APP_VERSION_STR="0.0.${{ github.run_number }} - AgriTwin dev"
+          cmake -S "${{ github.workspace }}" \
+                -B "${CMAKE_BUILD_DIR}" \
+                -G Ninja \
+                -D CMAKE_BUILD_TYPE=${BUILD_TYPE} \
+                -D ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT} \
+                -D ANDROID_NDK_VERSION="${ANDROID_NDK_VERSION}" \
+                -D ANDROID_BUILD_TOOLS_VERSION="${ANDROID_BUILD_TOOLS_VERSION}" \
+                -D VCPKG_TARGET_TRIPLET="${TRIPLET}" \
+                -D VCPKG_HOST_TRIPLET="x64-linux" \
+                -D VCPKG_INSTALL_OPTIONS="--allow-unsupported;--x-abi-tools-use-exact-versions" \
+                -D WITH_ALL_FILES_ACCESS=OFF \
+                -D WITH_SPIX=OFF \
+                -D APP_VERSION="${APP_VERSION}" \
+                -D APK_VERSION_CODE="${APK_VERSION_CODE}" \
+                -D APP_VERSION_STR="${APP_VERSION_STR}" \
+                -D SENTRY_IMPORT_PREFIX=/tmp/sentry-android-ndk/jni \
+                -D QT_ANDROID_SIGN_AAB=OFF \
+                -D QT_ANDROID_SIGN_APK=OFF \
+                ${AGRITWIN_CMAKE_ARGS}
+
+      - name: Upload dependency build logs
+        uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: build-logs-${{ env.TRIPLET }}
+          path: ${{ env.CMAKE_BUILD_DIR }}/**/*.log
+
+      - name: Build
+        run: cmake --build "${CMAKE_BUILD_DIR}" --target qfield --config ${BUILD_TYPE}
+
+      - name: Package APK
+        run: |
+          cmake --build "${CMAKE_BUILD_DIR}" --target apk --config ${BUILD_TYPE} || cmake --build "${CMAKE_BUILD_DIR}" --target bundle --config ${BUILD_TYPE}
+          mkdir -p /tmp/out
+          find "${CMAKE_BUILD_DIR}" -name '*.apk' -path '*outputs*' -exec cp {} /tmp/out/ \;
+          ls -la /tmp/out
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: agritwin-${{ env.TRIPLET }}-${{ github.run_number }}
+          path: /tmp/out/*.apk
+          if-no-files-found: error
