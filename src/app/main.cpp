@@ -44,6 +44,7 @@
 #include <QDialog>
 #include <QDir>
 #include <QEventLoop>
+#include <QFile>
 #include <QLabel>
 #include <QLocale>
 #include <QMainWindow>
@@ -239,6 +240,13 @@ int main( int argc, char **argv )
     QFontDatabase::addApplicationFont( qfieldFont );
     app.setFont( QFont( qfieldFontName, qfieldFontSize ) );
   }
+#ifdef AGRITWIN_BUILD
+  else if ( QFile::exists( QStringLiteral( ":/agritwin/fonts/GoogleSansFlex.ttf" ) ) )
+  {
+    QFontDatabase::addApplicationFont( QStringLiteral( ":/agritwin/fonts/GoogleSansFlex.ttf" ) );
+    app.setFont( QFont( QStringLiteral( "Google Sans Flex" ) ) );
+  }
+#endif
 
   QStringList projSearchPaths = QgsProjUtils::searchPaths();
 #ifdef RELATIVE_PREFIX_PATH
@@ -362,6 +370,13 @@ int main( int argc, char **argv )
 
   app.installTranslator( qtTranslator );
   app.installTranslator( qfieldTranslator );
+#ifdef AGRITWIN_BUILD
+  QTranslator agritwinTranslator;
+  if ( agritwinTranslator.load( QStringLiteral( ":/agritwin/i18n/agritwin_en.qm" ) ) )
+  {
+    app.installTranslator( &agritwinTranslator );
+  }
+#endif
 
   QLocale locale;
   const QString localeName = locale.name();

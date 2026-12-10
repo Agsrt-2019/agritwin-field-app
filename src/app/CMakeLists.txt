@@ -162,6 +162,26 @@ function(create_executable)
     FILES
     ${QM_FILES})
 
+  if(AGRITWIN_BUILD)
+    set(AGRITWIN_TS_FILE "${CMAKE_SOURCE_DIR}/agritwin/i18n/agritwin_en.ts")
+    set_source_files_properties(
+      ${AGRITWIN_TS_FILE} PROPERTIES OUTPUT_LOCATION
+                                     "${CMAKE_BINARY_DIR}/agritwin/i18n")
+    qt_add_translation(AGRITWIN_QM_FILES ${AGRITWIN_TS_FILE})
+    qt_add_resources(
+      ${exe_TARGET}
+      "agritwin_translation_${exe_TARGET}"
+      PREFIX "/agritwin"
+      BASE "${CMAKE_BINARY_DIR}/agritwin"
+      FILES ${AGRITWIN_QM_FILES})
+    qt_add_resources(
+      ${exe_TARGET}
+      "agritwin_font_${exe_TARGET}"
+      PREFIX "/agritwin/fonts"
+      BASE "${CMAKE_SOURCE_DIR}/agritwin/fonts"
+      FILES "${CMAKE_SOURCE_DIR}/agritwin/fonts/GoogleSansFlex.ttf")
+  endif()
+
   target_link_libraries(${exe_TARGET} PRIVATE qfield_app qfield_gui qfield_3d
                                               qfield_core)
 
