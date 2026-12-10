@@ -37,6 +37,9 @@ jobs:
         -DAPP_ICON_PATH=${{ github.workspace }}/agritwin/brand
         -DAPP_THEME_PATH=${{ github.workspace }}/agritwin/theme.json
         -DAPP_SPLASH_COLOR=#121417
+        -DAPP_BUNDLED_PLUGINS=${{ github.workspace }}/agritwin/plugins
+        -DAGRITWIN_BUILD=ON
+        -DAGRITWIN_QFC_URL=https://qfield.manchitraprajna.com
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
