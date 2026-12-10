@@ -185,6 +185,18 @@ function(create_executable)
   target_link_libraries(${exe_TARGET} PRIVATE qfield_app qfield_gui qfield_3d
                                               qfield_core)
 
+  if(AGRITWIN_BUILD)
+    qt_add_resources(
+      ${exe_TARGET}
+      "agritwin_brand"
+      PREFIX
+      "/images"
+      BASE
+      "${CMAKE_SOURCE_DIR}/agritwin/brand"
+      FILES
+      ${CMAKE_SOURCE_DIR}/agritwin/brand/agritwin_logo.svg)
+  endif()
+
   if(ANDROID)
     target_link_libraries(${exe_TARGET} PRIVATE qfield_service)
   endif()
