@@ -29,11 +29,22 @@ jobs:
       CMAKE_BUILD_DIR: /home/runner/builddir
       FEED_OWN: https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json
       FEED_UPSTREAM: https://nuget.pkg.github.com/opengisch/index.json
+      AGRITWIN_CMAKE_ARGS: >-
+        -DAPP_NAME=AgriTwin
+        -DAPP_PACKAGE_PREFIX=com.agsrt
+        -DAPP_PACKAGE_NAME=agritwin
+        -DAPP_ICON=agritwin_logo
+        -DAPP_ICON_PATH=${{ github.workspace }}/agritwin/brand
+        -DAPP_THEME_PATH=${{ github.workspace }}/agritwin/theme.json
+        -DAPP_SPLASH_COLOR=#121417
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
         with:
           submodules: recursive
+
+      - name: Check AgriTwin theme
+        run: python3 agritwin/tests/check_theme.py
 
       - name: Reclaim disk space
         run: |
@@ -142,6 +153,9 @@ jobs:
           mkdir -p /tmp/out
           find "${CMAKE_BUILD_DIR}" -name '*.apk' -path '*outputs*' -exec cp {} /tmp/out/ \;
           ls -la /tmp/out
+
+      - name: Check APK branding
+        run: bash agritwin/tests/check_branding.sh /tmp/out/*.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
