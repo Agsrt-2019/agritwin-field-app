@@ -24,3 +24,19 @@ function request(method, url, form, token, callback) {
 
 function post(path, form, token, callback) { request('POST', path, form, token, callback); }
 function get(path, token, callback) { request('GET', path, null, token, callback); }
+
+function postJson(path, payload, token, callback) {
+  var xhr = new XMLHttpRequest();
+  xhr.open('POST', path);
+  xhr.setRequestHeader('Accept', 'application/json');
+  xhr.setRequestHeader('Content-Type', 'application/json');
+  if (token) xhr.setRequestHeader('Authorization', 'token ' + token);
+  xhr.onreadystatechange = function () {
+    if (xhr.readyState !== XMLHttpRequest.DONE) return;
+    var response = null;
+    try { response = JSON.parse(xhr.responseText); } catch (e) {}
+    callback(xhr.status, response, xhr.responseText);
+  };
+  xhr.onerror = function () { callback(0, null, ''); };
+  xhr.send(JSON.stringify(payload || {}));
+}
