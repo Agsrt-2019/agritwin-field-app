@@ -160,6 +160,32 @@ jobs:
       - name: Check APK branding
         run: bash agritwin/tests/check_branding.sh /tmp/out/*.apk
 
+      - name: Sign test APK
+        env:
+          TEST_KS_B64: ${{ secrets.AGRITWIN_TEST_KEYSTORE_B64 }}
+          TEST_KS_PASS: ${{ secrets.AGRITWIN_TEST_KEYSTORE_PASS }}
+        run: |
+          BT="$ANDROID_SDK_ROOT/build-tools/35.0.1"
+          if [ -n "$TEST_KS_B64" ]; then
+            echo "$TEST_KS_B64" | base64 -d > /tmp/test.p12
+            KS_PASS="$TEST_KS_PASS"
+            echo "Signing with the stored AgriTwin test key"
+          else
+            KS_PASS=$(openssl rand -hex 16)
+            keytool -genkeypair -keystore /tmp/test.p12 -storetype PKCS12 -alias agritwin-test \
+              -keyalg RSA -keysize 2048 -validity 365 -dname "CN=AgriTwin test build, O=AGSRT" \
+              -storepass "$KS_PASS" -keypass "$KS_PASS"
+            echo "::warning::No stored test key: signed with a one-off key. Uninstall the previous test build before installing this one."
+          fi
+          for f in /tmp/out/*.apk; do
+            out="/tmp/out/agritwin-test-${{ github.run_number }}.apk"
+            "$BT/zipalign" -f -p 4 "$f" /tmp/aligned.apk
+            "$BT/apksigner" sign --ks /tmp/test.p12 --ks-type PKCS12 --ks-pass "pass:$KS_PASS" --out "$out" /tmp/aligned.apk
+            "$BT/apksigner" verify --print-certs "$out" | head -3
+            rm -f "$f"
+          done
+          rm -f /tmp/test.p12
+
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
