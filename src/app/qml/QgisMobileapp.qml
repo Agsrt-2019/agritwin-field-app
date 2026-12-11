@@ -3839,6 +3839,10 @@ ApplicationWindow {
   function openWelcomeScreen() {
     mainMenu.close();
     dashBoard.close();
+    if (agritwinBuildEnabled) {
+      // AgriTwin (P10): the AgriTwin home replaces the welcome screen.
+      return;
+    }
     welcomeScreen.visible = true;
     welcomeScreen.focus = true;
     dashBoard.shouldReturnHome = false;
@@ -5612,7 +5616,7 @@ ApplicationWindow {
   QfWelcomeScreen {
     id: welcomeScreen
     objectName: "welcomeScreen"
-    visible: !iface.hasProjectOnLaunch()
+    visible: !agritwinBuildEnabled && !iface.hasProjectOnLaunch()
     agritwinBuild: agritwinBuildEnabled
 
     showNews: !agritwinBuildEnabled && qfieldSettings.showNews
