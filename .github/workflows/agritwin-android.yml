@@ -67,6 +67,11 @@ jobs:
       - name: Check AgriTwin theme
         run: python3 agritwin/tests/check_theme.py
 
+      - name: Check the AgriTwin home loads in Qt 6
+        run: |
+          python3 -m pip install --quiet PySide6-Essentials
+          QT_QPA_PLATFORM=offscreen python3 agritwin/tests/check_plugin_loads.py
+
       - name: Reclaim disk space
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
