@@ -8,7 +8,10 @@ import "field_logic.js" as FieldLogic
 Item {
   id: plugin
   objectName: 'agritwinHomePlugin'
-  anchors.fill: iface.mainWindow().contentItem
+  // QField creates plugins without a visual parent: attach to the main window so the screens are drawn.
+  parent: iface.mainWindow().contentItem
+  anchors.fill: parent
+  z: 9000
   property var graphite: Graphite {}
   property var cloudConnection: iface.findItemByObjectName('cloudConnection')
   property var cloudProjectsModel: iface.findItemByObjectName('cloudProjectsModel')
