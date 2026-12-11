@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../plugins/agritwin_home/field_logic.js', import.meta.url), 'utf8').replace(/^\.pragma library\s*/m, '');
 const context = {};
-vm.runInNewContext(`${source}\nthis.api = { evaluateReadiness, nearestPlants, plantGate, nextPlant, outsideReasonAllowed, queueAfterCapture, flushBatch, pathTail, formScope };`, context);
+vm.runInNewContext(`${source}\nthis.api = { evaluateReadiness, nearestPlants, plantGate, nextPlant, outsideReasonAllowed, queueAfterCapture, flushBatch, pathTail, formScope, bearingDegrees, radarPlacement, syncStatusText, greeting };`, context);
 const api = context.api;
 
 // Behavior references: live_plugin.qml:330-401; live.py:408-424.
@@ -87,4 +87,20 @@ test('form scope includes every overlapping division and applies edit permits by
   const lockedPermit = api.formScope({ ...scope, edit_permits: { allow: ['locked-time'], lock: ['locked-time'] } }, ['d1'], true, true, 'worker')[0];
   assert.equal(lockedPermit.editable, true);
   assert.match(lockedPermit.filter, /NOT IN \(datetime\('locked-time'\)\)/);
+});
+
+// Pure display helpers keep spatial and status math independent from QML.
+test('bearing and radar placement use north-up degrees and clamp at the ring edge', () => {
+  assert.ok(Math.abs(api.bearingDegrees({lat:0,lon:0},{lat:1,lon:0})) < 0.01);
+  assert.ok(Math.abs(api.bearingDegrees({lat:0,lon:0},{lat:0,lon:1}) - 90) < 0.01);
+  assert.deepEqual(JSON.parse(JSON.stringify(api.radarPlacement(20, 90, 10, 200, 10))), {x:190,y:100});
+});
+
+test('sync status and greeting reflect current inputs', () => {
+  assert.equal(api.syncStatusText(0, false, true), 'All sent');
+  assert.equal(api.syncStatusText(3, true, false), 'Sending 3…');
+  assert.equal(api.syncStatusText(2, false, false), '2 waiting · no signal');
+  assert.equal(api.greeting(11), 'Good morning');
+  assert.equal(api.greeting(15), 'Good afternoon');
+  assert.equal(api.greeting(19), 'Good evening');
 });

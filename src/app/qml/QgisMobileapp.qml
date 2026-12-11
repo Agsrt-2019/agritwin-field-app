@@ -3848,6 +3848,12 @@ ApplicationWindow {
     dashBoard.shouldReturnHome = false;
   }
 
+  function openAgriTwinAbout() {
+    mainMenu.close();
+    dashBoard.close();
+    aboutDialog.visible = true;
+  }
+
   function activateMeasurementMode() {
     mainMenu.close();
     dashBoard.close();

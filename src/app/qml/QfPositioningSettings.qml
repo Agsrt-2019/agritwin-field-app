@@ -21,7 +21,7 @@ Settings {
   property int elevationCorrectionMode: QfPositioning.ElevationCorrectionMode.None
   property bool logging: false
 
-  property bool showPositionInformation: false
+  property bool showPositionInformation: typeof agritwinBuild !== "undefined" && agritwinBuild
 
   property bool enableNtrip: false
   property var ntripSettings: ({})

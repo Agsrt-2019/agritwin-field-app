@@ -1,25 +1,25 @@
 import QtQuick
 
 QtObject {
-  readonly property color night: '#121417'
-  readonly property color night2: '#1a1d21'
-  readonly property color night3: '#252a30'
-  readonly property color nightLine: '#26ffffff'
-  readonly property color nightInk: '#f1f3f4'
-  readonly property color nightMuted: '#9aa0a6'
-  readonly property color ivory: '#f4f5f6'
-  readonly property color paper: '#ffffff'
-  readonly property color line: '#e2e4e7'
-  readonly property color ink: '#15181c'
-  readonly property color ink2: '#3c4043'
-  readonly property color muted: '#70757a'
-  readonly property color leaf: '#6dd58c'
-  readonly property color leafDeep: '#188038'
-  readonly property color leafSoft: '#e6f4ea'
-  readonly property color amber: '#e8a33d'
-  readonly property color coral: '#e2674f'
-  readonly property color sky: '#4f86c6'
-  readonly property string fontFamily: 'Google Sans Flex'
-  readonly property int radius: 14
-  readonly property int largeRadius: 22
+  readonly property color ivory: "#f4f3ed"
+  readonly property color paper: "#ffffff"
+  readonly property color ink: "#17191b"
+  readonly property color ink2: "#43474b"
+  readonly property color muted: "#777c80"
+  readonly property color line: "#e8e7e1"
+  readonly property color night: "#111416"
+  readonly property color night2: "#1b1f22"
+  readonly property color night3: "#292e31"
+  readonly property color nightLine: "#303639"
+  readonly property color nightInk: "#f6f7f3"
+  readonly property color nightMuted: "#a5aaa9"
+  readonly property color leaf: "#78d894"
+  readonly property color leafDeep: "#267b43"
+  readonly property color leafSoft: "#e5f3e8"
+  readonly property color amber: "#dfa34d"
+  readonly property color coral: "#e16c5b"
+  readonly property color sky: "#77a9d8"
+  readonly property string fontFamily: "Google Sans Flex"
+  readonly property int radius: 28
+  readonly property int largeRadius: 28
 }

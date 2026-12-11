@@ -20,7 +20,7 @@ function nearestPlants(plants, lat, lon, limit) {
   return (plants || []).map(function (p) {
     var dx = (Number(p.lon) - lon) * kx, dy = (Number(p.lat) - lat) * ky;
     return { id: p.id, lat: Number(p.lat), lon: Number(p.lon), radius_m: Number(p.radius_m !== undefined ? p.radius_m : p.r) || 0,
-      distance_m: Math.sqrt(dx * dx + dy * dy), done: !!p.done };
+      distance_m: Math.sqrt(dx * dx + dy * dy), last_checked: p.last_checked || p.last_checked_at || '', done: !!p.done };
   }).sort(function (a, b) { return a.distance_m - b.distance_m; }).slice(0, limit === undefined ? 4 : limit);
 }
 
@@ -90,3 +90,31 @@ function formScope(scope, activeDivisionIds, ready, gateOpen, username) {
 }
 
 function sqlText(value) { return "'" + String(value).replace(/'/g, "''") + "'"; }
+
+function bearingDegrees(from, to) {
+  if (!from || !to) return NaN;
+  var lat1 = Number(from.lat) * Math.PI / 180, lat2 = Number(to.lat) * Math.PI / 180;
+  var dLon = (Number(to.lon) - Number(from.lon)) * Math.PI / 180;
+  var y = Math.sin(dLon) * Math.cos(lat2);
+  var x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+
+function radarPlacement(distance, bearing, maxDistance, size, padding) {
+  var radius = Math.max(0, Number(size) / 2 - Number(padding || 14));
+  var angle = Number(bearing) * Math.PI / 180;
+  var ratio = Math.min(1, Math.max(0, Number(distance) / Math.max(1, Number(maxDistance))));
+  return { x: Number(size) / 2 + Math.sin(angle) * radius * ratio, y: Number(size) / 2 - Math.cos(angle) * radius * ratio };
+}
+
+function syncStatusText(queueLength, sending, online) {
+  var count = Math.max(0, Number(queueLength) || 0);
+  if (sending) return 'Sending ' + count + '…';
+  if (!count) return 'All sent';
+  return count + ' waiting' + (online ? '' : ' · no signal');
+}
+
+function greeting(hour) {
+  var h = Number(hour);
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+}
