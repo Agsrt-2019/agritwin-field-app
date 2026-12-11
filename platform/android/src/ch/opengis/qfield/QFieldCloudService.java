@@ -116,12 +116,16 @@ public class QFieldCloudService extends QtService {
 
         notificationManager =
             (NotificationManager)getSystemService(NOTIFICATION_SERVICE);
+        String appLabel = getApplicationInfo().loadLabel(getPackageManager()).toString();
+        String notificationLabel = "AgriTwin".equals(appLabel) ? appLabel : "QFieldCloud";
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             notificationChannel =
-                new NotificationChannel(CHANNEL_ID, "QFieldCloud",
+                new NotificationChannel(CHANNEL_ID, notificationLabel,
                                         NotificationManager.IMPORTANCE_DEFAULT);
-            notificationChannel.setDescription("QFieldCloud service");
+            notificationChannel.setDescription("AgriTwin".equals(appLabel)
+                                                   ? appLabel + " field server service"
+                                                   : "QFieldCloud service");
             notificationChannel.setImportance(
                 NotificationManager.IMPORTANCE_LOW);
             notificationChannel.enableLights(false);
@@ -134,7 +138,7 @@ public class QFieldCloudService extends QtService {
                 .setSmallIcon(R.drawable.qfield_logo_vector)
                 .setWhen(System.currentTimeMillis())
                 .setOngoing(true)
-                .setContentTitle("QFieldCloud")
+                .setContentTitle(notificationLabel)
                 .setContentText(getString(R.string.upload_pending_attachments));
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -181,7 +185,9 @@ public class QFieldCloudService extends QtService {
                 .setSmallIcon(R.drawable.qfield_logo_vector)
                 .setWhen(System.currentTimeMillis())
                 .setOngoing(true)
-                .setContentTitle("QFieldCloud")
+                .setContentTitle("AgriTwin".equals(getApplicationInfo().loadLabel(getPackageManager()).toString())
+                                     ? getApplicationInfo().loadLabel(getPackageManager()).toString()
+                                     : "QFieldCloud")
                 .setContentText(contentText)
                 .setProgress(100, progress, false)
                 .setContentIntent(contentIntent);

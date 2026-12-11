@@ -128,11 +128,13 @@ public class QFieldPositioningService extends QtService {
         notificationCancelled = false;
         notificationManager =
             (NotificationManager)getSystemService(NOTIFICATION_SERVICE);
+        String appLabel = getApplicationInfo().loadLabel(getPackageManager()).toString();
+        String channelLabel = "AgriTwin".equals(appLabel) ? appLabel : "QField";
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             notificationChannel = new NotificationChannel(
-                CHANNEL_ID, "QField", NotificationManager.IMPORTANCE_DEFAULT);
-            notificationChannel.setDescription("QField Positioning");
+                CHANNEL_ID, channelLabel, NotificationManager.IMPORTANCE_DEFAULT);
+            notificationChannel.setDescription(channelLabel + " Positioning");
             notificationChannel.setImportance(
                 NotificationManager.IMPORTANCE_LOW);
             notificationChannel.enableLights(false);
