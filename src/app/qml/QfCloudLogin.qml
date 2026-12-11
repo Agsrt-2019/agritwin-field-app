@@ -39,6 +39,10 @@ Item {
       Layout.alignment: Qt.AlignVCenter | Qt.AlignHCenter
       Layout.maximumWidth: 210
       Layout.maximumHeight: 210
+      Layout.preferredWidth: agritwinBuild ? 160 : -1
+      Layout.preferredHeight: agritwinBuild ? 160 : -1
+      sourceSize.width: agritwinBuild ? 480 : 0
+      sourceSize.height: agritwinBuild ? 480 : 0
       fillMode: Image.PreserveAspectFit
       smooth: true
       source: agritwinBuild ? "qrc:/images/agritwin_logo.svg" : (cloudConnection.url != cloudConnection.defaultUrl && cloudConnection.serverInformation.whitelabel.logoMain !== '' ? cloudConnection.serverInformation.whitelabel.logoMain : "qrc:/images/qfieldcloud_logo.svg")

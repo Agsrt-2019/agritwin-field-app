@@ -13,8 +13,9 @@ Item {
   Rectangle { anchors.fill: parent; color: graphite.night }
   Column {
     width: Math.min(parent.width - 48, 420); anchors.centerIn: parent; spacing: 18
-    Text { text: 'AgriTwin'; color: graphite.leaf; font.pixelSize: 34; font.bold: true; font.family: graphite.fontFamily }
-    Text { text: 'Field work, made clear.'; color: graphite.nightMuted; font.pixelSize: 16 }
+    Image { source: 'logo.svg'; width: 128; height: 128; sourceSize.width: 384; sourceSize.height: 384; fillMode: Image.PreserveAspectFit; smooth: true; anchors.horizontalCenter: parent.horizontalCenter }
+    Text { text: 'AgriTwin'; color: graphite.nightInk; font.pixelSize: 34; font.bold: true; font.family: graphite.fontFamily; anchors.horizontalCenter: parent.horizontalCenter }
+    Text { text: 'Field work, made clear.'; color: graphite.nightMuted; font.pixelSize: 16; anchors.horizontalCenter: parent.horizontalCenter }
     TextField { id: username; width: parent.width; placeholderText: 'Username or email'; color: graphite.nightInk; placeholderTextColor: graphite.nightMuted; background: Rectangle { color: graphite.night2; radius: graphite.radius } }
     TextField { id: password; width: parent.width; placeholderText: 'Password'; echoMode: TextInput.Password; color: graphite.nightInk; placeholderTextColor: graphite.nightMuted; background: Rectangle { color: graphite.night2; radius: graphite.radius }; onAccepted: root.signInRequested(username.text, text) }
     Text { visible: root.errorText.length > 0; text: root.errorText; color: graphite.coral; wrapMode: Text.Wrap; width: parent.width }
