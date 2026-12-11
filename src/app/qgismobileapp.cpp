@@ -455,6 +455,7 @@ void QgisMobileapp::registerGlobalVariables()
   rootContext()->setContextProperty( "markupManager", mMarkupManager );
 #ifdef AGRITWIN_BUILD
   rootContext()->setContextProperty( "agritwinSourceUrl", QString::fromUtf8( AGRITWIN_SOURCE_URL ) );
+  rootContext()->setContextProperty( "agritwinWebUrl", QString::fromUtf8( AGRITWIN_WEB_URL ) );
 #endif
   addImageProvider( QLatin1String( "legend" ), mLegendImageProvider );
   addImageProvider( QLatin1String( "asynclegend" ), mAsyncLegendImageProvider );

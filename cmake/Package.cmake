@@ -96,6 +96,11 @@ if(ANDROID)
     configure_file(${CMAKE_SOURCE_DIR}/platform/android/build.gradle.in ${CMAKE_SOURCE_DIR}/platform/android/build.gradle @ONLY)
 
     file(COPY ${CMAKE_SOURCE_DIR}/platform/android/ DESTINATION ${ANDROID_PACKAGE_SOURCE_DIR}/)
+    if(AGRITWIN_BUILD)
+      configure_file(
+        "${CMAKE_SOURCE_DIR}/agritwin/brand/android/drawable/agritwin_logo_vector.xml"
+        "${ANDROID_PACKAGE_SOURCE_DIR}/res/drawable/qfield_logo_vector.xml" COPYONLY)
+    endif()
     file(REMOVE ${ANDROID_PACKAGE_SOURCE_DIR}/res/drawable/splash.xml.in)
     set(APP_SPLASH_COLOR_ITEM "")
     if(APP_SPLASH_COLOR)

@@ -286,7 +286,7 @@ Item {
 
             Text {
               Layout.fillWidth: true
-              text: qsTr("By checking this, you agree with the QFieldCloud %1Terms of Services (ToS)%2 and the %3Data Processing Agreement (DPA)%4.").arg('<a href="https://qfield.cloud/tos">').arg('</a>').arg('<a href="https://qfield.cloud/dpa">').arg('</a>')
+              text: qsTr("By checking this, you agree with the QFieldCloud %1Terms of Services (ToS)%2 and the %3Data Processing Agreement (DPA)%4.").arg(agritwinBuild ? '' : '<a href="https://qfield.cloud/tos">').arg(agritwinBuild ? '' : '</a>').arg(agritwinBuild ? '' : '<a href="https://qfield.cloud/dpa">').arg(agritwinBuild ? '' : '</a>')
               font: QfTheme.tipFont
               color: QfTheme.secondaryTextColor
               linkColor: QfTheme.cloudColor

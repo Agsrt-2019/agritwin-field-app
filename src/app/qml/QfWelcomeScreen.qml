@@ -272,7 +272,7 @@ Page {
             icon.source: QfTheme.getThemeVectorIcon('ic_create_white_24dp')
 
             onClicked: {
-              Qt.openUrlExternally("https://www.qfield.org/");
+              Qt.openUrlExternally(agritwinBuild ? agritwinWebUrl : "https://www.qfield.org/");
               feedbackView.collapse();
             }
           }
@@ -324,16 +324,17 @@ Page {
           QfButton {
             Layout.fillWidth: true
             Layout.preferredHeight: 36
+            visible: !agritwinBuild
             text: qsTr("Rate us")
             icon.source: QfTheme.getThemeVectorIcon('ic_star_white_24dp')
 
             onClicked: {
               if (Qt.platform.os === "windows") {
-                Qt.openUrlExternally("https://apps.microsoft.com/detail/xp99h3bcx4bw7f");
+                Qt.openUrlExternally(agritwinBuild ? "" : "https://apps.microsoft.com/detail/xp99h3bcx4bw7f");
               } else if (Qt.platform.os === "android") {
-                Qt.openUrlExternally("market://details?id=ch.opengis.qfield");
+                Qt.openUrlExternally(agritwinBuild ? "" : "market://details?id=ch.opengis.qfield");
               } else if (Qt.platform.os === "ios") {
-                Qt.openUrlExternally("itms-apps://itunes.apple.com/app/qfield-for-qgis/id1531726814");
+                Qt.openUrlExternally(agritwinBuild ? "" : "itms-apps://itunes.apple.com/app/qfield-for-qgis/id1531726814");
               }
               feedbackView.collapse();
             }
@@ -963,7 +964,7 @@ Page {
 
   QfNewsParser {
     id: newsParser
-    feedUrl: "https://qfield.org/blog/feed.xml"
+    feedUrl: agritwinBuild ? "" : "https://qfield.org/blog/feed.xml"
     enabled: welcomeScreen.showNews
 
     onEnabledChanged: {

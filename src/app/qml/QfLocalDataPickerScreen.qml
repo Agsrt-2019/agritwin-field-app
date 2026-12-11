@@ -838,6 +838,7 @@ Page {
 
       MenuItem {
         id: storageHelp
+        visible: !agritwinBuild
 
         font: QfTheme.defaultFont
         width: parent.width
@@ -846,7 +847,7 @@ Page {
 
         text: qsTr("Storage management help")
         onTriggered: {
-          Qt.openUrlExternally("https://docs.qfield.org/how-to/project-setup/storage/");
+          Qt.openUrlExternally(agritwinBuild ? "" : "https://docs.qfield.org/how-to/project-setup/storage/");
         }
       }
     }

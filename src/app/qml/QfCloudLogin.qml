@@ -41,12 +41,12 @@ Item {
       Layout.maximumHeight: 210
       fillMode: Image.PreserveAspectFit
       smooth: true
-      source: cloudConnection.url != cloudConnection.defaultUrl && cloudConnection.serverInformation.whitelabel.logoMain !== '' ? cloudConnection.serverInformation.whitelabel.logoMain : "qrc:/images/qfieldcloud_logo.svg"
+      source: agritwinBuild ? "qrc:/images/agritwin_logo.svg" : (cloudConnection.url != cloudConnection.defaultUrl && cloudConnection.serverInformation.whitelabel.logoMain !== '' ? cloudConnection.serverInformation.whitelabel.logoMain : "qrc:/images/qfieldcloud_logo.svg")
 
       onStatusChanged: {
         // In case the whitelabel logo fails to load, revert to the default QFieldCloud logo
         if (status == Image.Error) {
-          source = "qrc:/images/qfieldcloud_logo.svg";
+          source = agritwinBuild ? "qrc:/images/agritwin_logo.svg" : "qrc:/images/qfieldcloud_logo.svg";
         }
       }
 
@@ -277,7 +277,7 @@ Item {
       color: QfTheme.mainTextColor
       textFormat: Text.RichText
       wrapMode: Text.WordWrap
-      visible: Qt.platform.os !== "ios" && cloudConnection.status === QfCloudConnection.LoggedIn && cloudConnection.url === cloudConnection.defaultUrl
+      visible: !agritwinBuild && Qt.platform.os !== "ios" && cloudConnection.status === QfCloudConnection.LoggedIn && cloudConnection.url === cloudConnection.defaultUrl
 
       onLinkActivated: link => {
         if (Qt.platform.os === "ios" || Qt.platform.os === "android") {
@@ -319,7 +319,7 @@ Item {
       id: cloudIntroLabel
       Layout.fillWidth: true
       Layout.topMargin: 10
-      text: qsTr('The easiest way to collaborate and manage your projects across devices!') + (Qt.platform.os !== "ios" ? ' <a href="https://qfield.cloud/">' + qsTr('Learn more about QFieldCloud') + '</a>.' : '')
+      text: qsTr('The easiest way to collaborate and manage your projects across devices!') + (!agritwinBuild && Qt.platform.os !== "ios" ? ' <a href="https://qfield.cloud/">' + qsTr('Learn more about QFieldCloud') + '</a>.' : '')
       horizontalAlignment: Text.AlignHCenter
       font: QfTheme.tipFont
       color: QfTheme.secondaryTextColor

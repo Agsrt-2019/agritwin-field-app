@@ -109,7 +109,7 @@ Page {
       Layout.fillHeight: false
       Layout.topMargin: 5
 
-      text: qsTr('You may check the %1Portable Project%2 documentation page for more help.').arg("<a href=\"https://docs.qfield.org/how-to/project-setup/data_source_and_project_paths/\">").arg("</a>")
+      text: qsTr('You may check the %1Portable Project%2 documentation page for more help.').arg(agritwinBuild ? "" : "<a href=\"https://docs.qfield.org/how-to/project-setup/data_source_and_project_paths/\">").arg(agritwinBuild ? "" : "</a>")
       textFormat: Text.RichText
       font: QfTheme.tipFont
       color: QfTheme.secondaryTextColor

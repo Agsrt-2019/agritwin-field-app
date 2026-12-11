@@ -129,6 +129,7 @@ Item {
           id: qfieldPart
           Layout.fillWidth: true
           Layout.fillHeight: true
+          visible: !agritwinBuild
 
           MouseArea {
             Layout.preferredWidth: 138
@@ -181,6 +182,7 @@ Item {
           id: opengisPart
           Layout.fillWidth: true
           Layout.fillHeight: true
+          visible: !agritwinBuild
 
           MouseArea {
             Layout.preferredWidth: 91
@@ -249,7 +251,7 @@ Item {
       Layout.fillWidth: true
       icon.source: QfTheme.getThemeVectorIcon('ic_sponsor_white_24dp')
       enabled: Qfield.name === "QField"
-      visible: enabled
+      visible: enabled && !agritwinBuild
 
       text: qsTr('Support QField')
       onClicked: Qt.openUrlExternally("https://github.com/sponsors/opengisch")
@@ -257,6 +259,7 @@ Item {
 
     QfButton {
       id: linksButton
+      visible: !agritwinBuild
       dropdown: Qfield.name === "QField"
       Layout.fillWidth: true
       icon.source: QfTheme.getThemeVectorIcon('ic_book_white_24dp')

@@ -54,6 +54,10 @@ else()
   message(STATUS "Using default SVG logo: ${APP_LOGO_SVG_PATH}")
 endif()
 
+if(AGRITWIN_BUILD)
+  set(APP_LOGO_SVG_PATH "${CMAKE_SOURCE_DIR}/agritwin/brand/agritwin_logo.svg")
+endif()
+
 configure_file(${CMAKE_SOURCE_DIR}/images/logo.qrc.in
                ${CMAKE_BINARY_DIR}/images/logo.qrc @ONLY)
 
@@ -194,7 +198,11 @@ function(create_executable)
       BASE
       "${CMAKE_SOURCE_DIR}/agritwin/brand"
       FILES
-      ${CMAKE_SOURCE_DIR}/agritwin/brand/agritwin_logo.svg)
+      ${CMAKE_SOURCE_DIR}/agritwin/brand/agritwin_logo.svg
+      ${CMAKE_SOURCE_DIR}/agritwin/brand/src/agritwin-tile.svg
+      ${CMAKE_SOURCE_DIR}/agritwin/brand/src/agsrt-mark-white.svg
+      ${CMAKE_SOURCE_DIR}/agritwin/brand/src/agsrt-mark-night.svg
+      ${CMAKE_SOURCE_DIR}/agritwin/brand/src/agsrt-lockup-white.svg)
   endif()
 
   if(ANDROID)

@@ -88,7 +88,9 @@ QfPopup {
             }
 
             onLinkActivated: link => {
-              Qt.openUrlExternally(link);
+              if (!agritwinBuild) {
+                Qt.openUrlExternally(link);
+              }
             }
           }
 
@@ -103,10 +105,11 @@ QfPopup {
       QfButton {
         id: sponsorshipButton
         Layout.fillWidth: true
+        visible: !agritwinBuild
         icon.source: QfTheme.getThemeVectorIcon('ic_sponsor_white_24dp')
 
         text: qsTr('Support QField')
-        onClicked: Qt.openUrlExternally("https://github.com/sponsors/opengisch")
+        onClicked: Qt.openUrlExternally(agritwinBuild ? "" : "https://github.com/sponsors/opengisch")
       }
     }
   }
@@ -138,7 +141,7 @@ QfPopup {
       settings.remove("/QField/isCrashingSslDevice");
     }
     if (settings.valueBool("/QField/isCrashingSslDevice", false) === true) {
-      changelogBody.text = qsTr("Check the latest QField changes on ") + ' <a href="https://github.com/opengisch/qfield/releases">' + qsTr('QField releases page') + '</a>.';
+      changelogBody.text = qsTr("Check the latest QField changes on ") + ' ' + (agritwinBuild ? '' : '<a href="https://github.com/opengisch/qfield/releases">') + qsTr('QField releases page') + (agritwinBuild ? '' : '</a>') + '.';
       return;
     }
     if (changelogContents.status === QfChangelogContents.SuccessStatus || changelogContents.status === QfChangelogContents.LoadingStatus) {

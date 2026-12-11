@@ -1743,8 +1743,10 @@ ApplicationWindow {
             if (trackerSettings.availableLayersCount > 0) {
               trackerSettings.open();
             } else {
-              displayToast(qsTr('No compatible layers available to launch tracking'), 'info', qsTr('Learn more'), function () {
-                Qt.openUrlExternally('https://docs.qfield.org/how-to/navigation-and-positioning/tracking/');
+              displayToast(qsTr('No compatible layers available to launch tracking'), 'info', agritwinBuild ? '' : qsTr('Learn more'), function () {
+                if (!agritwinBuild) {
+                  Qt.openUrlExternally('https://docs.qfield.org/how-to/navigation-and-positioning/tracking/');
+                }
               });
             }
           }
@@ -4001,8 +4003,10 @@ ApplicationWindow {
           sensorMenu.popup(mainMenu.x, mainMenu.y + sensorItem.y);
         } else {
           mainMenu.close();
-          toast.show(qsTr('No sensor available'), 'info', qsTr('Learn more'), function () {
-            Qt.openUrlExternally('https://docs.qfield.org/how-to/advanced-how-tos/sensors/');
+          toast.show(qsTr('No sensor available'), 'info', agritwinBuild ? '' : qsTr('Learn more'), function () {
+            if (!agritwinBuild) {
+              Qt.openUrlExternally('https://docs.qfield.org/how-to/advanced-how-tos/sensors/');
+            }
           });
         }
         highlighted = false;
@@ -5537,17 +5541,17 @@ ApplicationWindow {
       if (hasError) {
         const ownerIsUser = cloudConnection.username === projectOwner;
         if (error.qfcCode === QfCloudError.ErrorCode.OverQuota) {
-          if (ownerIsUser && cloudConnection.url == cloudConnection.defaultUrl && Qt.platform.os !== "ios") {
+          if (!agritwinBuild && ownerIsUser && cloudConnection.url == cloudConnection.defaultUrl && Qt.platform.os !== "ios") {
             displayToast(qsTr("Project %1 cannot be packaged as your available storage is full.").arg(projectName), 'info', qsTr('Upgrade storage'), function () {
-              Qt.openUrlExternally('https://app.qfield.cloud/plans');
+              if (!agritwinBuild) Qt.openUrlExternally('https://app.qfield.cloud/plans');
             });
           } else {
             displayToast(qsTr("Project %1 cannot be packaged as the project owner's available storage is full.").arg(projectName), 'warning');
           }
         } else if (error.qfcCode === QfCloudError.ErrorCode.PermissionDeniedPlanInsufficient) {
-          if (ownerIsUser && cloudConnection.url == cloudConnection.defaultUrl && Qt.platform.os !== "ios") {
+          if (!agritwinBuild && ownerIsUser && cloudConnection.url == cloudConnection.defaultUrl && Qt.platform.os !== "ios") {
             displayToast(qsTr("Project %1 cannot be downloaded as your subscription plan is insufficient.").arg(projectName), 'info', qsTr('Upgrade plan'), function () {
-              Qt.openUrlExternally('https://app.qfield.cloud/plans');
+              if (!agritwinBuild) Qt.openUrlExternally('https://app.qfield.cloud/plans');
             });
           } else {
             displayToast(qsTr("Project %1 cannot be downloaded as the project owner's subscription plan is insufficient.").arg(projectName), 'warning');

@@ -441,7 +441,7 @@ Popup {
               accentColor: QfTheme.cloudColor
               iconSource: QfTheme.getThemeVectorIcon('ic_cloud_active_24dp')
               title: qsTr('Cloudify project')
-              description: localProjectGrid.isCloudifying ? qsTr('Uploading the current project to QFieldCloud.') : qsTr('The current project is not stored on QFieldCloud. Storing projects on QFieldCloud offers seamless synchronization, offline editing, and team management.') + (Qt.platform.os !== "ios" ? ' <a href="https://qfield.cloud/">' + qsTr('Learn more about QFieldCloud') + '</a>.' : '')
+              description: localProjectGrid.isCloudifying ? qsTr('Uploading the current project to QFieldCloud.') : qsTr('The current project is not stored on QFieldCloud. Storing projects on QFieldCloud offers seamless synchronization, offline editing, and team management.') + (!agritwinBuild && Qt.platform.os !== "ios" ? ' <a href="https://qfield.cloud/">' + qsTr('Learn more about QFieldCloud') + '</a>.' : '')
 
               QfCollapsibleMessage {
                 id: cloudifyError
@@ -1267,7 +1267,7 @@ Popup {
 
   function projectPush(shouldDownloadUpdates) {
     if (shouldDownloadUpdates && storageMeterBar.value >= 1.0) {
-      if (storageMeterBar.relatedUrl != "") {
+      if (!agritwinBuild && storageMeterBar.relatedUrl != "") {
         displayToast(qsTr("Project %1 cannot be packaged as your available storage is full.").arg(QfProjectUtils.title(qgisProject)), 'info', qsTr('Upgrade storage'), function () {
           Qt.openUrlExternally(storageMeterBar.relatedUrl);
         });

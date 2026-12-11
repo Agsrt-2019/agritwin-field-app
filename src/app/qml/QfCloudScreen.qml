@@ -682,8 +682,8 @@ Page {
                 }
               } else {
                 labelText = qsTr("No cloud projects found.");
-                if (Qt.platform.os !== "ios") {
-                  labelText += "\n\n" + qsTr("To get started, %1read the documentation%2.").arg("<a href=\"https://docs.qfield.org/get-started/tutorials/get-started-qfc/\">").arg("</a>");
+                if (!agritwinBuild && Qt.platform.os !== "ios") {
+                  labelText += "\n\n" + qsTr("To get started, %1read the documentation%2.").arg(agritwinBuild ? "" : "<a href=\"https://docs.qfield.org/get-started/tutorials/get-started-qfc/\">").arg(agritwinBuild ? "" : "</a>");
                 }
               }
               return labelText;
@@ -1159,9 +1159,9 @@ Page {
         busyOverlay.state = "hidden";
         if (error.qfcCode === QfCloudError.ErrorCode.OverQuota) {
           const message = isClone ? qsTr("Project cannot be cloned as your available storage is full.") : qsTr("Project cannot be created as your available storage is full.");
-          if (cloudConnection.url == cloudConnection.defaultUrl && Qt.platform.os !== "ios") {
+          if (!agritwinBuild && cloudConnection.url == cloudConnection.defaultUrl && Qt.platform.os !== "ios") {
             displayToast(message, 'info', qsTr('Upgrade storage'), function () {
-              Qt.openUrlExternally('https://app.qfield.cloud/plans');
+              if (!agritwinBuild) Qt.openUrlExternally('https://app.qfield.cloud/plans');
             });
           } else {
             displayToast(message, 'warning');
