@@ -38,7 +38,11 @@
 
 
 QfCloudConnection::QfCloudConnection()
+#ifdef AGRITWIN_BUILD
+  : mUrl( defaultUrl() ) // AgriTwin (P7): never use a saved or other server
+#else
   : mUrl( QSettings().value( QStringLiteral( "/QFieldCloud/url" ), defaultUrl() ).toString() )
+#endif
   , mUsername( QSettings().value( QStringLiteral( "/QFieldCloud/username" ) ).toString() )
   , mTokenConfigId( QSettings().value( QStringLiteral( "/QFieldCloud/tokenConfigId" ) ).toString() )
   , mProvider( QSettings().value( QStringLiteral( "/QFieldCloud/provider" ) ).toString() )
@@ -203,7 +207,12 @@ void QfCloudConnection::setUrl( const QString &url )
 
 QString QfCloudConnection::defaultUrl()
 {
+#ifdef AGRITWIN_BUILD
+  // AgriTwin (P7): the only field server is AGSRT's own.
+  return QStringLiteral( AGRITWIN_QFC_URL );
+#else
   return QStringLiteral( "https://app.qfield.cloud" );
+#endif
 }
 
 QStringList QfCloudConnection::urls() const
