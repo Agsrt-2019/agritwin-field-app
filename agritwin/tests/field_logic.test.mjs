@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../plugins/agritwin_home/field_logic.js', import.meta.url), 'utf8').replace(/^\.pragma library\s*/m, '');
 const context = {};
-vm.runInNewContext(`${source}\nthis.api = { evaluateReadiness, nearestPlants, plantGate, nextPlant, outsideReasonAllowed, queueAfterCapture, flushBatch, pathTail, formScope, bearingDegrees, radarPlacement, syncStatusText, greeting };`, context);
+vm.runInNewContext(`${source}\nthis.api = { evaluateReadiness, nearestPlants, plantGate, nextPlant, outsideReasonAllowed, queueAfterCapture, flushBatch, pathTail, formScope, bearingDegrees, radarPlacement, syncStatusText, greeting, scopeFeatureForAssignment, plantsProgress };`, context);
 const api = context.api;
 
 // Behavior references: live_plugin.qml:330-401; live.py:408-424.
@@ -103,4 +103,15 @@ test('sync status and greeting reflect current inputs', () => {
   assert.equal(api.greeting(11), 'Good morning');
   assert.equal(api.greeting(15), 'Good afternoon');
   assert.equal(api.greeting(19), 'Good evening');
+});
+
+test('scope selects the tapped assignment and skips a Submitted first feature', () => {
+  const scope = { username: 'field.worker', divisions: [
+    { type: 'Feature', properties: { division: 'OLD', division_id: 'OLD', assignment: 'ASN-OLD', status: 'Submitted', plants: [] } },
+    { type: 'Feature', properties: { division: 'SURVEY-R1-DIV01', division_id: 'SURVEY-R1-DIV01', assignment: 'ASN-9', status: 'Assigned', forms: ['disease_verification_agritwin_x'], plants: [{ id: 'P1', lat: 12, lon: 77, r: 5, done: true }] } }
+  ] };
+  assert.equal(api.scopeFeatureForAssignment(scope, 'ASN-9'), scope.divisions[1]);
+  assert.equal(api.scopeFeatureForAssignment(scope, ''), scope.divisions[1]);
+  assert.deepEqual(JSON.parse(JSON.stringify(api.plantsProgress(scope.divisions[1], {}))), { total: 1, done: 1 });
+  assert.equal(api.scopeFeatureForAssignment({ divisions: [{ properties: { status: 'Submitted' } }] }, ''), null);
 });

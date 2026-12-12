@@ -19,6 +19,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
@@ -58,6 +59,23 @@ void QfPluginManager::loadPlugin( const QString &pluginPath, const QString &plug
 #endif
                                )
 {
+#ifdef AGRITWIN_BUILD
+  // The mobile app now owns field work UI. Do not stack the retired cloud project
+  // field plugin on top of the bundled app plugin; leave unrelated project plugins alone.
+  if ( isProjectPlugin )
+  {
+    QFile projectPlugin( pluginPath );
+    if ( projectPlugin.open( QIODevice::ReadOnly ) )
+    {
+      const QByteArray source = projectPlugin.readAll();
+      if ( source.contains( "property string scopeEndpoint" ) && source.contains( "scopeEndpoint.replace(/\\.scope$/" ) )
+      {
+        QgsMessageLog::logMessage( QStringLiteral( "Skipping legacy field project UI because the bundled field app provides it." ), QStringLiteral( "Plugin Manager" ), Qgis::MessageLevel::Info );
+        return;
+      }
+    }
+  }
+#endif
   QSettings settings;
   QString pluginKey = pluginPath;
   pluginKey.replace( QChar( '/' ), QChar( '_' ) );

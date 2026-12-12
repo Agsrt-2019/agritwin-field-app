@@ -7,9 +7,13 @@ Item {
   property string errorText: ''
   property bool busy: false
   property string endpoint: ''
+  property double safeTop: 0
+  property double safeBottom: 0
   property var onSignedIn
   signal signInRequested(string username, string password)
-  Rectangle { anchors.fill: parent; color: graphite.night }
+  Rectangle { anchors.fill: parent; color: graphite.night
+    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onPressed: mouse.accepted = true }
+  }
   Repeater { model: 35
     delegate: Rectangle {
       required property int index
@@ -23,8 +27,8 @@ Item {
       SequentialAnimation on opacity { loops: Animation.Infinite; running: index % 5 === 0; NumberAnimation { to: 0.24; duration: 4200 + (index % 3) * 700 } NumberAnimation { to: 0.58; duration: 4200 + (index % 3) * 700 } }
     }
   }
-  Flickable { anchors.fill: parent; contentHeight: form.implicitHeight + 60; clip: true
-    Column { id: form; width: Math.min(parent.width - 40, 430); anchors.horizontalCenter: parent.horizontalCenter; topPadding: 44; bottomPadding: 34; spacing: 17
+  Flickable { id: signInScroll; objectName: 'signInFlickable'; anchors.fill: parent; contentHeight: form.implicitHeight + 60 + root.safeTop + root.safeBottom; clip: true; interactive: true; boundsBehavior: Flickable.StopAtBounds
+    Column { id: form; width: Math.min(parent.width - 40, 430); anchors.horizontalCenter: parent.horizontalCenter; topPadding: root.safeTop + 20; bottomPadding: root.safeBottom + 20; spacing: 17
       Item { width: 120; height: 120; anchors.horizontalCenter: parent.horizontalCenter
         Rectangle { anchors.fill: parent; radius: 60; color: graphite.leaf; opacity: 0.08 }
         Image { anchors.fill: parent; source: 'logo.svg'; sourceSize.width: 360; sourceSize.height: 360; fillMode: Image.PreserveAspectFit; smooth: true }
@@ -42,7 +46,7 @@ Item {
               contentItem: Text { text: reveal.text; color: graphite.nightMuted; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter } }
           }
           Text { visible: root.errorText.length > 0; text: root.errorText; color: graphite.coral; wrapMode: Text.Wrap; width: parent.width }
-          Button { width: parent.width; height: 54; text: root.busy ? 'Signing in…' : 'Sign in   →'; enabled: !root.busy && username.text.length > 0 && password.text.length > 0
+          Button { width: parent.width; height: 54; text: root.busy ? 'Signing in…' : 'Sign in'; enabled: !root.busy && username.text.length > 0 && password.text.length > 0
             background: Rectangle { radius: 27; color: parent.enabled ? graphite.leaf : '#53775e' }
             contentItem: Text { text: parent.text; color: graphite.night; font.pixelSize: 16; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
             onClicked: root.signInRequested(username.text, password.text)
@@ -52,4 +56,5 @@ Item {
       Text { text: 'BY AGSRT'; color: '#747b7d'; font.pixelSize: 10; font.letterSpacing: 2; anchors.horizontalCenter: parent.horizontalCenter }
     }
   }
+  Connections { target: Qt.inputMethod; function onVisibleChanged() { if (Qt.inputMethod.visible) signInScroll.contentY = Math.max(0, signInScroll.contentHeight - signInScroll.height); } }
 }

@@ -12,17 +12,52 @@ Item {
   parent: iface.mainWindow().contentItem
   anchors.fill: parent
   z: 9000
+  focus: true
+  Keys.onBackPressed: function(event) {
+    if (pendingDialog.visible) return;
+    if (plugin.screen === 'field' && divisionScreen.finishConfirmOpen) return;
+    if (plugin.screen === 'field' && divisionScreen.dismissModalForBack()) { event.accepted = true; return; }
+    if (plugin.screen === 'sync' || plugin.screen === 'me' || plugin.screen === 'map' || plugin.screen === 'field') { plugin.screen = 'today'; plugin.visible = true; event.accepted = true; }
+  }
   property var graphite: Graphite {}
   property var cloudConnection: iface.findItemByObjectName('cloudConnection')
   property var cloudProjectsModel: iface.findItemByObjectName('cloudProjectsModel')
   property var config: ({})
   property string screen: 'signin'
   property var todayData: ({})
+  property bool todayLoading: false
+  property string todayError: ''
+  property var downloadProgress: ({})
+  property string mapProjectName: ''
+  property bool hasLocalMapProject: !!fieldProjectId && !!(cloudProjectsModel && cloudProjectsModel.findProject(fieldProjectId) && cloudProjectsModel.findProject(fieldProjectId).localPath)
+  property double mapDownloadProgress: {
+    var projects = todayData.projects || [];
+    for (var i = 0; i < projects.length; i++) {
+      var value = projects[i], id = String(typeof value === 'string' ? value : (value.id || value.project_id || ''));
+      var project = id && cloudProjectsModel ? cloudProjectsModel.findProject(id) : null;
+      if (project && Number(project.status) === 2) return Number(project.downloadProgress || 0);
+    }
+    return -1;
+  }
+  property bool pendingProjectDownloading: {
+    var project = pendingOpenProject && cloudProjectsModel ? cloudProjectsModel.findProject(pendingOpenProject) : null;
+    return !!(project && Number(project.status) === 2);
+  }
+  property string mapDownloadStatus: cloudProjectsModel && cloudProjectsModel.isRefreshing ? 'Checking your available projects…' : 'Your project will appear here as soon as it is ready.'
+  function fallbackMapPillLabel(isDownloading, pending) { return Logic.mapPillLabel(isDownloading, pending); }
+  property double safeTop: iface.mainWindow() ? Number(iface.mainWindow().sceneTopMargin || 0) : 0
+  property double safeBottom: iface.mainWindow() ? Number(iface.mainWindow().sceneBottomMargin || 0) : 0
   property var divisions: []
   property var downloadIds: []
   property int downloadIndex: 0
   property string token: ''
   property string username: ''
+  property string fullName: ''
+  property string selectedAssignment: ''
+  property string mapDownloadError: ''
+  property string pendingOpenProject: ''
+  property bool downloadsStarted: false
+  property string downloadInFlight: ''
   property string home: 'today'
   property string updatedAt: ''
   property bool signOutAfterSync: false
@@ -48,9 +83,17 @@ Item {
   property string choiceLayerId: ''
   property string permitsLayerId: ''
   property string permitsFor: ''
+  property var divisionLayerIds: []
+  property string overlayProjectId: ''
+  property string overlayAssignment: ''
+  property bool zoomedDivision: false
+  property bool positionActivationAttempted: false
+  property string lastPositionEntry: ''
+  property bool projectDirtyBeforeOverlay: false
+  property bool changingTemporaryLayers: false
   property var positionSource: iface.findItemByObjectName('positionSource')
   property bool autoSend: true
-  Timer { interval: 2000; repeat: true; running: plugin.screen === 'field'; onTriggered: { plugin.evaluateFieldState(); plugin.updateFieldLayers(); } }
+  Timer { interval: 2000; repeat: true; running: plugin.screen === 'field'; onTriggered: { plugin.evaluateFieldState(); plugin.ensureDivisionOverlay(); plugin.updateFieldLayers(); if (!plugin.isFeatureFormOpen() && !Qt.inputMethod.visible && !divisionScreen.pickerOpen && !divisionScreen.sentBack.visible && !divisionScreen.finishConfirmOpen && !plugin.activeFocus) plugin.forceActiveFocus(); } }
   Timer { interval: 3000; repeat: true; running: plugin.screen === 'field'; onTriggered: plugin.captureCurrentPosition() }
   Timer { interval: 10000; repeat: true; running: plugin.screen === 'field'; onTriggered: { plugin.persistQueue(); if (plugin.autoSend) plugin.uploadPositions(); if (plugin.fieldReady) plugin.fetchMyPath(); if (Date.now() - plugin.fieldScopeCheckedAt > 120000) plugin.loadFieldScope(); } }
 
@@ -66,6 +109,7 @@ Item {
     }
     token = String(settings.value('agritwin/token', '') || '');
     username = String(settings.value('agritwin/user', '') || '');
+    fullName = String(settings.value('agritwin/full_name', '') || '');
     home = String(settings.value('agritwin/home', '') || '');
     autoSend = String(settings.value('agritwin/auto_send', 'true')) !== 'false';
     try { fieldConfig = JSON.parse(String(settings.value('agritwin/field_config', '{}') || '{}')); } catch (e) {}
@@ -89,11 +133,15 @@ Item {
         signInScreen.errorText = Logic.signInError(status, message || (payload && payload.message) || '');
         return;
       }
+      persistQueue();
       token = data.token || data.api_key || data.key;
+      resetSessionState(false);
       username = data.qfield_username || data.username || user;
+      fullName = String(data.full_name || user);
       home = Logic.homeFor(data);
       settings.setValue('agritwin/token', token);
       settings.setValue('agritwin/user', username);
+      settings.setValue('agritwin/full_name', fullName);
       settings.setValue('agritwin/home', home);
       apiRoot = config.agritwinUrl + '/api/method/agritwin_fieldops.integrations.mobile_live.';
       loadFieldConfig();
@@ -108,11 +156,15 @@ Item {
   }
 
   function loadToday(showError) {
+    todayLoading = true;
+    todayError = '';
     Api.get(config.agritwinUrl + '/api/method/agritwin_fieldops.mobile.today', token, function (status, payload) {
+      todayLoading = false;
       if (status === 200 && payload) {
         todayData = payload.message || payload;
         divisions = plugin.divisionsWithMetadata(todayData);
         updatedAt = new Date().toISOString();
+        todayError = '';
         settings.setValue('agritwin/today', JSON.stringify(todayData));
         settings.setValue('agritwin/today_updated_at', updatedAt);
         beginDownloads();
@@ -123,7 +175,8 @@ Item {
           divisions = plugin.divisionsWithMetadata(todayData);
           todayScreen.lastUpdated = updatedAt ? new Date(updatedAt).toLocaleTimeString(Qt.locale(), Locale.ShortFormat) : '';
         } catch (e) { divisions = []; }
-        if (showError && !updatedAt) signInScreen.errorText = 'No connection. Check your signal and try again.';
+        todayError = updatedAt ? '' : 'Could not load your assignments. Check your connection and try again.';
+        if (showError && !updatedAt) signInScreen.errorText = todayError;
       }
     });
   }
@@ -131,38 +184,55 @@ Item {
   function divisionsWithMetadata(data) {
     var view = Logic.divisionsView(data, new Date().toISOString());
     var sourceDivisions = data && Array.isArray(data.divisions) ? data.divisions : (data && Array.isArray(data.assignments) ? data.assignments : []);
-    return view.map(function (item, index) {
-      var source = sourceDivisions.filter(function (raw) { return String(raw.id || raw.key || raw.division_id || '') === String(item.key); })[0] || sourceDivisions[index] || {};
+    return view.map(function (item) {
+      var source = Logic.matchDivisionMetadata(item, sourceDivisions);
       if (source.done_count !== undefined) item.done_count = Number(source.done_count);
       else if (source.plants_done !== undefined) item.done_count = Number(source.plants_done);
       if (source.total_count !== undefined) item.total_count = Number(source.total_count);
       else if (source.plants_total !== undefined) item.total_count = Number(source.plants_total);
       else if (source.plant_count !== undefined) item.total_count = Number(source.plant_count);
-      if (source.farm_name) item.subtitle = String(source.farm_name);
+      if (source.farm || source.farm_name) item.subtitle = String(source.farm || source.farm_name);
       var forms = source.forms || source.form_names || [];
       if (!Array.isArray(forms)) forms = [];
-      item.forms = forms.map(function (form) { return typeof form === 'string' ? form : String(form.name || form.title || ''); }).filter(function (name) { return name.length > 0; });
+      item.forms = forms.map(function (form) { var name = typeof form === 'string' ? form : String(form.name || form.title || ''); name = name.replace(/_agritwin.*$/i, '').replace(/_/g, ' ').trim().toLowerCase(); return name ? name.charAt(0).toUpperCase() + name.slice(1) : ''; }).filter(function (name) { return name.length > 0; });
       return item;
     });
   }
 
   function beginDownloads() {
+    if (cloudConnection && cloudConnection.status !== QfCloudConnection.LoggedIn) { downloadsStarted = false; return; }
+    var inFlight = downloadInFlight;
     var localIds = [];
     var projectList = todayData.projects || [];
     for (var i = 0; i < projectList.length; i++) {
       var projectId = typeof projectList[i] === 'string' ? projectList[i] : (projectList[i].id || projectList[i].project_id);
       var project = cloudProjectsModel && projectId ? cloudProjectsModel.findProject(projectId) : null;
-      if (project && project.localPath) localIds.push(projectId);
+      if (project && (project.localPath || Number(project.status) === 2)) localIds.push(projectId);
     }
-    downloadIds = Logic.projectsToDownload(todayData, localIds);
+    downloadIds = Logic.downloadIdsToStart(todayData, localIds, inFlight);
+    if (pendingOpenProject && downloadIds.indexOf(pendingOpenProject) >= 0 && !downloadInFlight) {
+      downloadIds = [pendingOpenProject].concat(downloadIds.filter(function (id) { return String(id) !== String(pendingOpenProject); }));
+      downloadIndex = 0;
+    }
+    downloadsStarted = true;
     downloadIndex = 0;
-    downloadNext();
+    var pendingModel = pendingOpenProject && cloudProjectsModel ? cloudProjectsModel.findProject(pendingOpenProject) : null;
+    if (!downloadInFlight && pendingModel && Number(pendingModel.status) === 2) downloadInFlight = pendingOpenProject;
+    if (!downloadInFlight) downloadNext();
   }
 
   function downloadNext() {
     if (!cloudProjectsModel || downloadIndex >= downloadIds.length) return;
     var id = downloadIds[downloadIndex++];
+    downloadInFlight = String(id);
     cloudProjectsModel.appendProject(id);
+  }
+  function removeDownloadId(id) {
+    var index = -1;
+    for (var i = 0; i < downloadIds.length; i++) if (String(downloadIds[i]) === String(id)) { index = i; break; }
+    if (index < 0) return;
+    downloadIds = downloadIds.filter(function (candidate) { return String(candidate) !== String(id); });
+    if (index < downloadIndex) downloadIndex = Math.max(0, downloadIndex - 1);
   }
 
   function updateDownloadProgress() {
@@ -171,26 +241,56 @@ Item {
     for (var i = 0; i < divisions.length; i++) {
       var projectId = String(divisions[i].project || '');
       var project = projectId ? cloudProjectsModel.findProject(projectId) : null;
-      if (project && project.status === QfCloudProject.ProjectStatus.Downloading) progress[projectId] = project.downloadProgress;
+      if (project && Number(project.status) === 2) progress[projectId] = project.downloadProgress;
     }
+    for (var j = 0; j < downloadIds.length; j++) {
+      var candidate = cloudProjectsModel.findProject(String(downloadIds[j]));
+      if (candidate && Number(candidate.status) === 2) progress[String(downloadIds[j])] = Number(candidate.downloadProgress || 0);
+    }
+    downloadProgress = progress;
     todayScreen.progressByProject = progress;
   }
 
   function openDivision(division) {
     var id = String(division.project || '');
-    if (!cloudProjectsModel || !id) return;
+    if (!id) { mapDownloadError = 'This division has no linked field map.'; return; }
+    selectedAssignment = String(division.assignment || division.key || '');
+    if (!cloudProjectsModel) { mapDownloadError = 'Project list is unavailable. Retry when connected.'; return; }
     var project = cloudProjectsModel.findProject(id);
     if (project && project.localPath) {
-      iface.loadFile(project.localPath, project.name);
+      var isLoaded = String(cloudProjectsModel.currentProjectId || '') === id;
+      if (!isLoaded) {
+        clearFieldLayers();
+        iface.loadFile(project.localPath, project.name);
+      }
       fieldProjectId = id;
-      try { fieldQueue = JSON.parse(String(settings.value(fieldQueueKey(id), '[]') || '[]')); } catch (e) { fieldQueue = []; }
-      lastFixKey = String(settings.value(fieldCursorKey(id), '') || '');
+      if (String(cloudProjectsModel.currentProjectId || '') !== id || !fieldQueue.length) {
+        try { fieldQueue = JSON.parse(String(settings.value(fieldQueueKey(id), '[]') || '[]')); } catch (e) { fieldQueue = []; }
+        lastFixKey = String(settings.value(fieldCursorKey(id), '') || '');
+      }
       activeDivision = null;
       fieldScopeFresh = false;
       try { fieldScope = JSON.parse(String(settings.value('agritwin/field_scope/' + id, 'null') || 'null')); } catch (e) { fieldScope = null; }
-      if (fieldScope && fieldScope.divisions && fieldScope.divisions.length) activeDivision = fieldScope.divisions[0];
+      if (fieldScope) activeDivision = FieldLogic.scopeFeatureForAssignment(fieldScope, selectedAssignment);
       screen = 'field';
+      activatePositioning('field');
+      ensureDivisionOverlay();
+      mapDownloadError = '';
       loadFieldScope();
+    } else {
+      pendingOpenProject = id;
+      mapDownloadError = '';
+      screen = 'map'; visible = true; activatePositioning('map');
+      var alreadyQueued = downloadIds.some(function (downloadId) { return String(downloadId) === id; });
+      if (!alreadyQueued) downloadIds = downloadIds.concat([id]);
+      if (cloudConnection && cloudConnection.status !== QfCloudConnection.LoggedIn) { downloadInFlight = ''; mapDownloadError = 'Waiting for field account sign in.'; return; }
+      if (id === downloadInFlight) return;
+      if (downloadInFlight) return;
+      if (project && Number(project.status) === 2) { downloadInFlight = id; return; }
+      var queuedIndex = downloadIds.map(String).indexOf(id);
+      if (queuedIndex < downloadIndex) downloadIndex = queuedIndex;
+      else if (queuedIndex > downloadIndex) { downloadIds = downloadIds.slice(); downloadIds.splice(queuedIndex, 1); downloadIds.splice(downloadIndex, 0, id); }
+      downloadNext();
     }
   }
 
@@ -218,7 +318,7 @@ Item {
       }
       fieldScopeFresh = true;
       settings.setValue('agritwin/field_scope/' + fieldProjectId, JSON.stringify(fieldScope));
-      if (fieldScope && fieldScope.divisions) activeDivision = fieldScope.divisions[0] || null;
+      activeDivision = FieldLogic.scopeFeatureForAssignment(fieldScope, selectedAssignment);
       var visitKey = String(fieldScope && fieldScope.tracks_since || '');
       var doneKey = 'agritwin/plants_done/' + fieldProjectId;
       if (String(settings.value(doneKey + '/visit', '') || '') !== visitKey) {
@@ -226,7 +326,15 @@ Item {
       } else {
         try { donePlants = JSON.parse(String(settings.value(doneKey, '{}') || '{}')); } catch (e) { donePlants = ({}); }
       }
+      (fieldScope.divisions || []).forEach(function (feature) {
+        var props = feature.properties || {}, progress = FieldLogic.plantsProgress(feature, donePlants);
+        if (!progress) return;
+        var row = divisions.filter(function (entry) { return String(entry.assignment) === String(props.assignment || ''); })[0];
+        if (row) { row.done_count = progress.done; row.total_count = progress.total; }
+      });
+      divisions = divisions.slice();
       divisionScreen.plantGateOpen = !!(activeDivision && !(activeDivision.properties.plants || []).length);
+      ensureDivisionOverlay();
       updateFieldLayers();
       loadSentBack();
     });
@@ -274,6 +382,7 @@ Item {
     return ids;
   }
   function evaluateFieldState() {
+    if (!positionSource || !positionSource.active) { fieldReady = false; fieldStatus = 'Allow location to continue'; return; }
     if (!fieldScopeFresh) { fieldReady = false; fieldStatus = fieldScope ? 'Cached work · recording locked until checked online' : 'Work details need a connection'; return; }
     if (!fieldScope || !positionSource || !positionSource.positionInformation) { fieldReady = false; fieldStatus = 'Work details need a connection'; return; }
     if (!(fieldScope.divisions || []).length) { fieldReady = false; activeDivision = null; fieldStatus = 'No open division is assigned'; return; }
@@ -281,21 +390,10 @@ Item {
     var valid = info.latitudeValid && info.longitudeValid;
     var loc = valid ? { lat: info.latitude, lon: info.longitude } : null;
     currentFix = loc;
-    var best = null, nearestDistance = -1;
-    (fieldScope.divisions || []).forEach(function (d) {
-      var center = divisionCenter(d), distance = distanceMeters(loc, center);
-      if (distance >= 0 && (nearestDistance < 0 || distance < nearestDistance)) { best = d; nearestDistance = distance; }
-    });
-    if (best && activeDivision && best.properties.division_id !== activeDivision.properties.division_id) {
-      if (!isFeatureFormOpen()) {
-        chosenPlant = null; outsideReason = '';
-        divisionScreen.plantGateOpen = !(best.properties.plants || []).length;
-      }
-    }
-    if (best) activeDivision = best;
-    var state = FieldLogic.evaluateReadiness({ ready: fieldReady }, { valid: valid, accuracy: info.haccValid ? info.hacc : NaN }, nearestDistance, fieldScope);
+    var selectedCenter = divisionCenter(activeDivision), selectedDistance = distanceMeters(loc, selectedCenter);
+    var state = FieldLogic.evaluateReadiness({ ready: fieldReady }, { valid: valid, accuracy: info.haccValid ? info.hacc : NaN }, selectedDistance, fieldScope);
     fieldReady = state.ready;
-    fieldStatus = state.reasonCode === 'ready' ? 'Ready · recording enabled' : state.reasonCode === 'gps_lost' ? 'GPS signal lost · open form stays available' : state.reasonCode === 'gps_improve' ? 'Improve GPS accuracy' : state.reasonCode === 'left' ? 'Walk back to your division' : 'Walk to your assigned division';
+    fieldStatus = !positionSource.active ? 'Allow location to continue' : state.reasonCode === 'ready' ? 'Ready · recording enabled' : state.reasonCode === 'gps_lost' ? 'GPS signal lost · open form stays available' : state.reasonCode === 'gps_improve' ? 'Improve GPS accuracy' : state.reasonCode === 'left' ? 'Walk back to your division' : 'Walk to your assigned division';
     if (valid && activeDivision) {
       var plants = activeDivision.properties.plants || [];
       nearbyPlants = FieldLogic.nearestPlants(plants.map(function (p) { return { id: p.id, lat: p.lat, lon: p.lon, r: p.r, last_checked: p.last_checked || p.last_checked_at || '', done: !!p.done || !!donePlants[p.id] }; }), info.latitude, info.longitude, 4).map(function (p) { p.bearing = FieldLogic.bearingDegrees(loc, { lat: p.lat, lon: p.lon }); return p; });
@@ -343,9 +441,9 @@ Item {
   function showChosenPlant() {
     if (!qgisProject || !chosenPlant) return;
     try {
-      if (choiceLayerId) ProjectUtils.removeMapLayer(qgisProject, choiceLayerId);
+      if (choiceLayerId) removeTemporaryLayer(choiceLayerId);
       var layer = LayerUtils.memoryLayerFromJsonString('Chosen plant', JSON.stringify({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [chosenPlant.lon, chosenPlant.lat] }, properties: { plant_id: chosenPlant.id, outside_reason: outsideReason } }] }), CoordinateReferenceSystemUtils.wgs84Crs());
-      if (layer) { layer.readOnly = true; ProjectUtils.addMapLayer(qgisProject, layer); choiceLayerId = layer.id; }
+      if (layer) { layer.readOnly = true; addTemporaryLayer(layer); choiceLayerId = layer.id; }
     } catch (e) { fieldMessage = 'Could not prepare the selected plant for the form.'; }
   }
   function captureCurrentPosition() {
@@ -359,19 +457,19 @@ Item {
     fieldQueue = result.queue;
   }
   function updateFieldLayers() {
-    if (!fieldScope) return;
+    if (!qgisProject || !fieldScope || !isFieldProjectLoaded()) return;
     var permits = fieldScope.edit_permits || { allow: [], lock: [] };
     var permitKey = JSON.stringify(permits);
     if (permitKey !== permitsFor || !permitsLayerId) {
       permitsFor = permitKey;
       try {
-        if (permitsLayerId) ProjectUtils.removeMapLayer(qgisProject, permitsLayerId);
+        if (permitsLayerId) removeTemporaryLayer(permitsLayerId);
         var features = [];
         (permits.allow || []).forEach(function (t) { features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] }, properties: { t: t, kind: 'allow' } }); });
         (permits.lock || []).forEach(function (t) { features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] }, properties: { t: t, kind: 'lock' } }); });
         features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] }, properties: { t: '', kind: 'none' } });
         var permitsLayer = LayerUtils.memoryLayerFromJsonString('Edit permits', JSON.stringify({ type: 'FeatureCollection', features: features }), CoordinateReferenceSystemUtils.wgs84Crs());
-        if (permitsLayer) { permitsLayer.readOnly = true; permitsLayer.flags = permitsLayer.flags | 8; ProjectUtils.addMapLayer(qgisProject, permitsLayer); permitsLayerId = permitsLayer.id; }
+        if (permitsLayer) { permitsLayer.readOnly = true; permitsLayer.flags = permitsLayer.flags | 8; addTemporaryLayer(permitsLayer); permitsLayerId = permitsLayer.id; }
       } catch (e) { fieldMessage = 'Record edit permissions could not be refreshed.'; }
     }
     var activeIds = divisionIdsAtPosition(fieldScope.divisions || [], currentFix);
@@ -383,6 +481,71 @@ Item {
       try { layer.subsetString = rule.filter; layer.readOnly = !rule.editable; } catch (e) {}
       try { layer.flags = rule.visible ? layer.flags & ~8 : layer.flags | 8; } catch (e) {}
     });
+  }
+  function clearFieldLayers() {
+    if (!qgisProject) return;
+    [choiceLayerId, permitsLayerId].concat(divisionLayerIds).forEach(function (id) { if (id) removeTemporaryLayer(id); });
+    choiceLayerId = ''; permitsLayerId = ''; divisionLayerIds = []; permitsFor = ''; overlayProjectId = ''; overlayAssignment = ''; zoomedDivision = false;
+  }
+  function isFieldProjectLoaded() {
+    return !!(fieldScope && fieldProjectId && cloudProjectsModel && String(cloudProjectsModel.currentProjectId || '') === String(fieldProjectId));
+  }
+  function ensureDivisionOverlay() {
+    if (!isFieldProjectLoaded()) return;
+    if (overlayProjectId === String(fieldProjectId) && overlayAssignment === String(selectedAssignment)) return;
+    drawDivisionLayers(true);
+  }
+  function preserveProjectDirty(action) {
+    if (!qgisProject) { action(); return; }
+    var wasDirty = projectDirtyBeforeOverlay;
+    changingTemporaryLayers = true;
+    try { action(); } finally { if (qgisProject.setDirty) qgisProject.setDirty(wasDirty); projectDirtyBeforeOverlay = wasDirty; changingTemporaryLayers = false; }
+  }
+  function addTemporaryLayer(layer) { preserveProjectDirty(function () { ProjectUtils.addMapLayer(qgisProject, layer); }); }
+  function removeTemporaryLayer(layerId) { preserveProjectDirty(function () { ProjectUtils.removeMapLayer(qgisProject, layerId); }); }
+  function drawDivisionLayers(zoom) {
+    if (!qgisProject || !isFieldProjectLoaded()) return;
+    if (overlayProjectId && (overlayProjectId !== fieldProjectId || overlayAssignment !== selectedAssignment)) clearFieldLayers();
+    overlayProjectId = fieldProjectId;
+    overlayAssignment = selectedAssignment;
+    divisionLayerIds.forEach(function (id) { removeTemporaryLayer(id); });
+    divisionLayerIds = [];
+    (fieldScope.divisions || []).forEach(function (feature) {
+      var props = feature.properties || {}, title = String(props.label || props.division_id || 'Division');
+      try {
+        var rings = [];
+        function collectRings(geometry) {
+          var polygons = geometry && geometry.type === 'Polygon' ? [geometry.coordinates] : geometry && geometry.type === 'MultiPolygon' ? geometry.coordinates : [];
+          polygons.forEach(function (polygon) { (polygon || []).forEach(function (ring) { if (ring && ring.length > 1) rings.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: ring }, properties: { division_id: String(props.division_id || ''), assignment: String(props.assignment || '') } }); }); });
+        }
+        collectRings(feature.geometry);
+        var boundary = rings.length ? LayerUtils.memoryLayerFromJsonString('Division boundary - ' + title, JSON.stringify({ type: 'FeatureCollection', features: rings }), CoordinateReferenceSystemUtils.wgs84Crs()) : null;
+        if (boundary) { boundary.readOnly = true; addTemporaryLayer(boundary); divisionLayerIds.push(boundary.id); if (zoom && !zoomedDivision && String(props.assignment || '') === selectedAssignment) { var canvas = iface.mapCanvas(); if (canvas && canvas.mapSettings) canvas.mapSettings.setCenterToLayer(boundary, true); zoomedDivision = true; } }
+        var plants = String(props.assignment || '') === String(selectedAssignment) ? (props.plants || []).map(function (p) { return { type: 'Feature', geometry: { type: 'Point', coordinates: [Number(p.lon), Number(p.lat)] }, properties: { plant_id: String(p.id || ''), done: !!(p.done || donePlants[p.id]) } }; }) : [];
+        if (plants.length) { var plantLayer = LayerUtils.memoryLayerFromJsonString('Division plants - ' + title, JSON.stringify({ type: 'FeatureCollection', features: plants }), CoordinateReferenceSystemUtils.wgs84Crs()); if (plantLayer) { plantLayer.readOnly = true; addTemporaryLayer(plantLayer); divisionLayerIds.push(plantLayer.id); } }
+      } catch (e) { fieldMessage = 'Division boundary could not be shown.'; }
+    });
+  }
+  function activatePositioning(entry) {
+    if (!Logic.shouldActivatePositioning(lastPositionEntry, entry)) return;
+    lastPositionEntry = entry;
+    var positioning = iface.findItemByObjectName('positioningSettings');
+    positionActivationAttempted = !!(positioning && positioning.positioningActivated);
+    if (positioning && !positioning.positioningActivated && !positionActivationAttempted) { positioning.positioningActivated = true; positionActivationAttempted = true; }
+    if (entry === 'field' && (!positioning || !positioning.positioningActivated)) fieldStatus = 'Allow location to continue';
+  }
+  function retryPositioning() {
+    var positioning = iface.findItemByObjectName('positioningSettings');
+    if (!positioning) return;
+    positioning.positioningActivated = false;
+    positionActivationAttempted = false;
+    lastPositionEntry = '';
+    activatePositioning('field');
+  }
+  function resetSessionState(clearField) {
+    downloadsStarted = false; downloadIds = []; downloadIndex = 0; downloadInFlight = ''; pendingOpenProject = ''; selectedAssignment = ''; activeDivision = null; fieldScope = null; fieldScopeFresh = false; fieldProjectId = ''; divisions = []; todayData = ({}); donePlants = ({}); returnedRecords = []; updatedAt = ''; todayError = ''; todayLoading = false; mapDownloadError = ''; downloadProgress = ({}); chosenPlant = null; nearbyPlants = []; currentFix = null; fieldReady = false; fieldSending = false; fieldMessage = ''; lastFixKey = ''; outsideReason = ''; returnedRecords = []; lastPositionEntry = ''; positionActivationAttempted = false;
+    fieldQueue = [];
+    clearFieldLayers();
   }
   function finishDivision(division) {
     if (!division || !fieldProjectId) return;
@@ -450,7 +613,8 @@ Item {
     if (chosenPlant) {
       donePlants[chosenPlant.id] = true;
       settings.setValue('agritwin/plants_done/' + fieldProjectId, JSON.stringify(donePlants));
-      fieldMessage = 'Saved – next plant';
+      if (isFieldProjectLoaded()) { divisionLayerIds.slice().forEach(function (id) { removeTemporaryLayer(id); }); divisionLayerIds = []; overlayProjectId = ''; ensureDivisionOverlay(); }
+      fieldMessage = 'Saved - next plant';
       if (currentFix && activeDivision) {
         var next = FieldLogic.nextPlant(activeDivision.properties.plants || [], chosenPlant.id, donePlants, currentFix.lat, currentFix.lon);
         chosenPlant = next ? FieldLogic.nearestPlants([next], currentFix.lat, currentFix.lon, 1)[0] : null;
@@ -513,8 +677,22 @@ Item {
     else if (destination === 'me') { screen = 'me'; visible = true; }
   }
   function openMap() {
-    if (activeDivision) { screen = 'field'; visible = true; }
-    else { screen = 'today'; visible = false; }
+    var loaded = !!(activeDivision && fieldProjectId && cloudProjectsModel && String(cloudProjectsModel.currentProjectId || '') === String(fieldProjectId));
+    if (loaded) { screen = 'field'; visible = true; activatePositioning('field'); return; }
+    var selected = Logic.divisionForMap(divisions, false, selectedAssignment);
+    var openDivisions = divisions.filter(function (division) { return division.badge !== 'Submitted'; });
+    if (selected || openDivisions.length) { openDivision(selected || openDivisions[0]); }
+    else {
+      var opened = false;
+      if (cloudProjectsModel) {
+        for (var i = 0; i < cloudProjectsModel.rowCount(); i++) {
+          var row = cloudProjectsModel.index(i, 0), id = String(cloudProjectsModel.data(row, QfCloudProjectsModel.IdRole) || ''), project = id ? cloudProjectsModel.findProject(id) : null;
+          if (project && project.localPath) { if (String(cloudProjectsModel.currentProjectId || '') !== id) iface.loadFile(project.localPath, project.name); fieldProjectId = id; mapProjectName = String(project.name || ''); opened = true; break; }
+        }
+      }
+      screen = 'map'; visible = true; activatePositioning('map');
+      if (!opened && cloudProjectsModel) cloudProjectsModel.refreshProjectsList(true, 0);
+    }
   }
   function pendingQueueCount() {
     var ids = todayData.projects || [], total = 0;
@@ -559,26 +737,29 @@ Item {
   }
 
   function finishSignOut() {
+    persistQueue();
     settings.remove('agritwin/token');
     settings.remove('agritwin/user');
+    settings.remove('agritwin/full_name');
     settings.remove('agritwin/home');
     settings.remove('agritwin/today');
     settings.remove('agritwin/today_updated_at');
-    token = ''; username = ''; todayData = ({}); divisions = []; screen = 'signin';
+    token = ''; username = ''; fullName = ''; home = ''; resetSessionState(true); screen = 'signin'; visible = true;
     if (cloudConnection) cloudConnection.logout();
   }
 
-  Rectangle { anchors.fill: parent; color: graphite.night; visible: plugin.screen !== 'field'; z: 0 }
+  Rectangle { anchors.fill: parent; color: graphite.night; visible: plugin.screen !== 'field' && plugin.screen !== 'map'; z: 0 }
   SignInScreen {
-    id: signInScreen; anchors.fill: parent; visible: plugin.screen === 'signin'; graphite: plugin.graphite; z: 1
+    id: signInScreen; anchors.fill: parent; visible: plugin.screen === 'signin'; graphite: plugin.graphite; safeTop: plugin.safeTop; safeBottom: plugin.safeBottom; z: 1
     onSignInRequested: (user, pass) => plugin.signIn(user, pass)
   }
   TodayScreen {
     id: todayScreen; anchors.fill: parent; visible: plugin.screen === 'today' || plugin.screen === 'farm'; graphite: plugin.graphite; divisions: plugin.divisions; z: 1
-    workerName: String(plugin.todayData.worker_name || plugin.todayData.full_name || plugin.username || '')
+    safeTop: plugin.safeTop; safeBottom: plugin.safeBottom; loading: plugin.todayLoading; errorText: plugin.todayError
+    workerName: String(plugin.fullName || plugin.todayData.worker_name || plugin.todayData.full_name || plugin.username || '')
     queueCount: plugin.pendingQueueCount()
     plantsToday: Object.keys(plugin.donePlants || {}).length
-    active: plugin.divisions.filter(function (d) { return d.badge === 'In progress'; })[0] || (plugin.divisions.length ? plugin.divisions[0] : null)
+    active: plugin.divisions.filter(function (d) { return d.badge === 'In progress'; })[0] || plugin.divisions.filter(function (d) { return d.badge !== 'Submitted'; })[0] || null
     onRefreshRequested: plugin.loadToday(false)
     onDivisionSelected: division => plugin.openDivision(division)
     onSignOutRequested: plugin.signOut()
@@ -586,7 +767,8 @@ Item {
     onNavigationRequested: destination => plugin.navigateTo(destination)
   }
   DivisionMapScreen {
-    id: divisionScreen; anchors.fill: parent; visible: plugin.screen === 'field'; graphite: plugin.graphite; positionSource: plugin.positionSource; z: 1
+    id: divisionScreen; anchors.fill: parent; visible: plugin.screen === 'field'; graphite: plugin.graphite; safeTop: plugin.safeTop; safeBottom: plugin.safeBottom; positionSource: plugin.positionSource; z: 1
+    onVisibleChanged: if (visible && !plugin.isFeatureFormOpen() && !Qt.inputMethod.visible) Qt.callLater(function () { if (divisionScreen.visible && !plugin.isFeatureFormOpen() && !Qt.inputMethod.visible) plugin.forceActiveFocus(); })
     divisions: plugin.fieldScope ? plugin.fieldScope.divisions || [] : []; selected: plugin.activeDivision
     ready: plugin.fieldReady; statusText: plugin.fieldStatus; plants: plugin.nearbyPlants; chosenPlant: plugin.chosenPlant
     formLayers: plugin.formChoices(); returnedRecords: plugin.returnedRecords; fieldMessage: plugin.fieldMessage
@@ -601,28 +783,54 @@ Item {
     }
     onPlantSelected: plant => plugin.choosePlant(plant)
     onFormRequested: (plant, reason, layerId) => plugin.requestPlantForm(plant, reason, layerId)
-    onDivisionSelected: division => { plugin.activeDivision = division; plugin.chosenPlant = null; plugin.outsideReason = ''; plugin.divisionScreen.plantGateOpen = !(division.properties.plants || []).length; plugin.updateFieldLayers(); }
+    onDivisionSelected: division => { plugin.activeDivision = division; plugin.selectedAssignment = String((division.properties || {}).assignment || ''); plugin.chosenPlant = null; plugin.outsideReason = ''; divisionScreen.plantGateOpen = !(division.properties.plants || []).length; plugin.ensureDivisionOverlay(); plugin.updateFieldLayers(); }
     onFinishRequested: division => plugin.finishDivision(division)
     onReturnedRecordSelected: record => plugin.openReturnedRecord(record)
     onSentBackRefreshRequested: plugin.loadSentBack()
     onBackRequested: { plugin.screen = 'today'; plugin.visible = true; }
+    onRetryPositioningRequested: plugin.retryPositioning()
+  }
+  Item {
+    id: fallbackMap; anchors.fill: parent; visible: plugin.screen === 'map'; z: 1
+    Rectangle { anchors.fill: parent; color: 'transparent'; enabled: false }
+    Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 20; anchors.topMargin: plugin.safeTop + 16; height: 46; radius: 23; color: plugin.graphite.night; border.color: plugin.graphite.nightLine
+      Row { anchors.centerIn: parent; spacing: 8
+        Rectangle { width: 8; height: 8; radius: 4; color: plugin.graphite.leaf; anchors.verticalCenter: parent.verticalCenter }
+        Text { objectName: 'mapDownloadPill'; text: plugin.fallbackMapPillLabel(plugin.pendingProjectDownloading, !!plugin.pendingOpenProject); color: plugin.graphite.nightInk; font.pixelSize: 13; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
+      }
+    }
+    Rectangle { anchors.left: parent.left; anchors.top: parent.top; anchors.leftMargin: 20; anchors.topMargin: plugin.safeTop + 74; width: 260; height: positionSummary.implicitHeight + 24; radius: 18; color: plugin.graphite.night2; border.color: plugin.graphite.nightLine
+      Column { id: positionSummary; anchors.fill: parent; anchors.margins: 12; spacing: 4
+        Text { text: 'POSITION'; color: plugin.graphite.nightMuted; font.pixelSize: 10; font.letterSpacing: 1 }
+        Text { text: plugin.positionSource && plugin.positionSource.positionInformation && plugin.positionSource.positionInformation.latitudeValid && plugin.positionSource.positionInformation.longitudeValid ? Number(plugin.positionSource.positionInformation.latitude).toFixed(5) + ', ' + Number(plugin.positionSource.positionInformation.longitude).toFixed(5) : 'Waiting for GPS'; color: plugin.graphite.nightInk; font.pixelSize: 13; elide: Text.ElideRight; width: parent.width }
+      }
+    }
+    Rectangle { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: mapNav.top; anchors.bottomMargin: 12; width: Math.min(parent.width - 40, 360); height: downloadCard.implicitHeight + 36; radius: 22; color: plugin.graphite.night2; border.color: plugin.graphite.nightLine; visible: !plugin.hasLocalMapProject
+      Column { id: downloadCard; anchors.fill: parent; anchors.margins: 18; spacing: 8
+        Text { text: plugin.mapDownloadError ? 'Could not open field map' : plugin.pendingProjectDownloading ? 'Your field map is downloading' : plugin.pendingOpenProject ? 'Preparing your field map' : 'No field map yet'; color: plugin.graphite.nightInk; font.pixelSize: 18; font.bold: true; wrapMode: Text.Wrap; width: parent.width }
+        Text { text: plugin.mapDownloadError || (plugin.pendingProjectDownloading ? 'The map will open as soon as the download finishes.' : plugin.pendingOpenProject ? 'Waiting for the project package to start.' : 'It appears here once your supervisor assigns a division.'); color: plugin.graphite.nightMuted; font.pixelSize: 13; wrapMode: Text.Wrap; width: parent.width }
+        ProgressBar { visible: !!plugin.pendingProjectDownloading && !plugin.mapDownloadError && plugin.mapDownloadProgress >= 0; width: parent.width; indeterminate: false; value: Math.max(0, Math.min(1, plugin.mapDownloadProgress)) }
+        Button { visible: !!plugin.mapDownloadError; text: 'Retry'; height: 48; background: Rectangle { radius: 24; color: plugin.graphite.leaf } contentItem: Text { text: parent.text; color: plugin.graphite.night; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter } onClicked: { plugin.mapDownloadError = ''; var d = plugin.divisions.filter(function (x) { return x.assignment === plugin.selectedAssignment; })[0]; if (d) plugin.openDivision(d); } }
+      }
+    }
+    BottomNav { id: mapNav; anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: plugin.safeBottom + 16; width: parent.width; graphite: plugin.graphite; current: 'map'; onNavigate: destination => plugin.navigateTo(destination) }
   }
   SyncScreen {
-    id: syncScreen; anchors.fill: parent; visible: plugin.screen === 'sync'; graphite: plugin.graphite; queue: plugin.fieldQueue; sending: plugin.fieldSending; autoSend: plugin.autoSend; online: plugin.cloudConnection ? plugin.cloudConnection.isReachable : false
+    id: syncScreen; anchors.fill: parent; visible: plugin.screen === 'sync'; graphite: plugin.graphite; queue: plugin.fieldQueue; sending: plugin.fieldSending; autoSend: plugin.autoSend; online: plugin.cloudConnection ? plugin.cloudConnection.isReachable : false; safeTop: plugin.safeTop; safeBottom: plugin.safeBottom
     onBackRequested: { plugin.screen = plugin.activeDivision ? 'field' : 'today'; plugin.visible = true; }
     onSendRequested: plugin.uploadPositions()
     onAutoSendToggled: enabled => { plugin.autoSend = enabled; settings.setValue('agritwin/auto_send', enabled ? 'true' : 'false'); }
     onNavigationRequested: destination => plugin.navigateTo(destination)
   }
   MeScreen {
-    id: meScreen; anchors.fill: parent; visible: plugin.screen === 'me'; graphite: plugin.graphite; name: String(plugin.todayData.worker_name || plugin.todayData.full_name || plugin.username || ''); username: plugin.username; farm: String(plugin.todayData.farm_name || '')
+    id: meScreen; anchors.fill: parent; visible: plugin.screen === 'me'; graphite: plugin.graphite; name: String(plugin.fullName || plugin.todayData.worker_name || plugin.todayData.full_name || plugin.username || ''); username: plugin.username; farm: String(plugin.todayData.farm_name || ''); safeTop: plugin.safeTop; safeBottom: plugin.safeBottom
     onToolRequested: tool => plugin.openQfieldTool(tool)
     onSyncRequested: plugin.openSync()
     onAboutRequested: plugin.openQfieldTool('About AgriTwin')
     onSignOutRequested: plugin.signOut()
     onNavigationRequested: destination => plugin.navigateTo(destination)
   }
-  Timer { interval: 500; repeat: true; running: plugin.screen === 'today'; onTriggered: plugin.updateDownloadProgress() }
+  Timer { interval: 500; repeat: true; running: plugin.screen === 'today' || plugin.screen === 'map'; onTriggered: plugin.updateDownloadProgress() }
   WebOnlyScreen {
     anchors.fill: parent; visible: plugin.screen === 'web'; graphite: plugin.graphite
     onSignOutRequested: plugin.signOut()
@@ -634,10 +842,22 @@ Item {
   Connections {
     target: cloudProjectsModel
     function onProjectAppended(projectId, hasError) {
-      if (downloadIds.length > 0 && downloadIds[downloadIndex - 1] === projectId && !hasError) cloudProjectsModel.projectPackageAndDownload(projectId);
-      else if (downloadIds.length > 0 && downloadIds[downloadIndex - 1] === projectId) plugin.downloadNext();
+      if (hasError) {
+        if (String(projectId) === plugin.downloadInFlight) plugin.downloadInFlight = '';
+        if (String(projectId) === plugin.pendingOpenProject) { plugin.mapDownloadError = 'Could not add field map. Retry when connected.'; plugin.pendingOpenProject = ''; }
+        plugin.removeDownloadId(projectId); plugin.downloadNext(); return;
+      }
+      if (String(projectId) === plugin.pendingOpenProject) { plugin.downloadInFlight = String(projectId); cloudProjectsModel.projectPackageAndDownload(projectId); return; }
+      if (downloadIds.length > 0 && downloadIds[downloadIndex - 1] === projectId) cloudProjectsModel.projectPackageAndDownload(projectId);
     }
-    function onProjectDownloaded(projectId, projectName, projectOwner, hasError, error) { plugin.downloadNext(); }
+    function onProjectDownloaded(projectId, projectName, projectOwner, hasError, error) {
+      if (String(projectId) === plugin.downloadInFlight) plugin.downloadInFlight = '';
+      if (String(projectId) === plugin.pendingOpenProject) {
+        if (hasError) { plugin.mapDownloadError = String(error || 'Download failed. Retry when connected.'); plugin.pendingOpenProject = ''; plugin.removeDownloadId(projectId); }
+        else { plugin.pendingOpenProject = ''; var d = plugin.divisions.filter(function (x) { return String(x.project) === String(projectId); })[0] || { project: String(projectId), assignment: plugin.selectedAssignment }; plugin.openDivision(d); }
+      } else if (hasError) plugin.removeDownloadId(projectId);
+      plugin.downloadNext();
+    }
     function onPushFinished(projectId, isDownloadingProject, hasError, error) {
       if (plugin.signOutAfterSync && !hasError) { plugin.signOutAfterSync = false; plugin.finishSignOut(); }
     }
@@ -645,6 +865,31 @@ Item {
   Connections {
     target: iface.findItemByObjectName('overlayFeatureFormDrawer') ? iface.findItemByObjectName('overlayFeatureFormDrawer').featureForm : null
     function onSaved() { plugin.onFieldFormSaved(); }
+  }
+  Connections {
+    target: cloudConnection
+    function onStatusChanged() {
+      if (cloudConnection.status !== QfCloudConnection.LoggedIn) return;
+      plugin.beginDownloads();
+      if (plugin.pendingOpenProject) {
+        plugin.mapDownloadError = '';
+        var pending = String(plugin.pendingOpenProject), project = cloudProjectsModel ? cloudProjectsModel.findProject(pending) : null;
+        if (plugin.downloadInFlight !== pending && !(project && Number(project.status) === 2)) { plugin.downloadInFlight = pending; if (!project) cloudProjectsModel.appendProject(pending); else cloudProjectsModel.projectPackageAndDownload(pending); }
+      }
+    }
+  }
+  Connections {
+    target: cloudProjectsModel
+    function onCurrentProjectIdChanged() { if (plugin.overlayProjectId && String(cloudProjectsModel.currentProjectId || '') !== plugin.overlayProjectId) plugin.clearFieldLayers(); }
+  }
+  Connections {
+    target: iface
+    function onLoadProjectEnded(path, name) { plugin.ensureDivisionOverlay(); plugin.updateFieldLayers(); }
+  }
+  Connections {
+    target: qgisProject
+    function onIsDirtyChanged(dirty) { if (!plugin.changingTemporaryLayers) plugin.projectDirtyBeforeOverlay = dirty; }
+    function onFileNameChanged() { plugin.projectDirtyBeforeOverlay = false; plugin.clearFieldLayers(); }
   }
   Dialog {
     id: pendingDialog

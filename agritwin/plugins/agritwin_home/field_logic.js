@@ -1,5 +1,20 @@
 .pragma library
 
+function scopeFeatureForAssignment(scope, assignment) {
+  var divisions = scope && Array.isArray(scope.divisions) ? scope.divisions : [];
+  if (assignment) {
+    var match = divisions.filter(function (feature) { return String((feature.properties || {}).assignment || '') === String(assignment); })[0];
+    if (match) return match;
+  }
+  return divisions.filter(function (feature) { var status = String((feature.properties || {}).status || '').toLowerCase(); return status === 'assigned' || status === 'in progress' || status === 'returned'; })[0] || null;
+}
+
+function plantsProgress(feature, doneMap) {
+  if (!feature || !feature.properties || !Array.isArray(feature.properties.plants)) return null;
+  var plants = feature.properties.plants, done = doneMap || {};
+  return { total: plants.length, done: plants.filter(function (plant) { return !!plant.done || !!done[plant.id]; }).length };
+}
+
 function evaluateReadiness(state, fix, distance, rules) {
   var near = rules && Number(rules.near_meters) || 50;
   var leave = rules && Number(rules.leave_meters) || 150;
