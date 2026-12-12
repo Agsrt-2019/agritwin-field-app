@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../plugins/agritwin_home/field_logic.js', import.meta.url), 'utf8').replace(/^\.pragma library\s*/m, '');
 const context = {};
-vm.runInNewContext(`${source}\nthis.api = { evaluateReadiness, nearestPlants, plantGate, nextPlant, outsideReasonAllowed, queueAfterCapture, flushBatch, pathTail, formScope, bearingDegrees, radarPlacement, syncStatusText, greeting, scopeFeatureForAssignment, plantsProgress, guideState, polygonDistance, distanceToDivision, compass };`, context);
+vm.runInNewContext(`${source}\nthis.api = { fitExtent, evaluateReadiness, nearestPlants, plantGate, nextPlant, outsideReasonAllowed, queueAfterCapture, flushBatch, pathTail, formScope, bearingDegrees, radarPlacement, syncStatusText, greeting, scopeFeatureForAssignment, plantsProgress, guideState, polygonDistance, distanceToDivision, compass, pickDivision, selectBestRecentFix };`, context);
 const api = context.api;
 
 // Behavior references: live_plugin.qml:330-401; live.py:408-424.
@@ -134,12 +134,61 @@ test('guide decision covers all 16 states and keeps recording absent before arri
   assert.equal(api.guideState({hasWork:true,fix:true,arrived:true,formOpen:true,gpsLost:true}).canRecord, true);
 });
 
-test('arrival hysteresis requires three outside fixes spanning six seconds', () => {
+test('poor GPS never reports arrival outside the configured near edge', () => {
+  const rules={near_meters:10,leave_meters:12,max_accuracy_meters:25};
+  const far=api.evaluateReadiness({}, {valid:true,accuracy:100},160,rules);
+  assert.equal(far.ready,false);
+  assert.equal(far.reasonCode,'gps_improve');
+  const guide=api.guideState({hasWork:true,fix:true,distance:160,direction:'south-west',almost:true,accuracy:100,maxAccuracy:25,division:'Cluster 2'});
+  assert.equal(guide.state,6);
+  assert.equal(guide.headline,'Go to Cluster 2');
+  assert.equal(guide.line,'About 160 m south-west\nGPS is weak, ±100 m');
+  const withinAccuracyButOutsideNear=api.evaluateReadiness({}, {valid:true,accuracy:100},80,rules);
+  assert.equal(withinAccuracyButOutsideNear.ready,false);
+  const nearWithWeakAccuracy=api.guideState({hasWork:true,fix:true,distance:10,nearMeters:10,almost:true,accuracy:100,maxAccuracy:25,division:'Cluster 2'});
+  assert.equal(nearWithWeakAccuracy.state,7);
+  assert.equal(api.guideState({hasWork:true,fix:true,distance:160,almost:true,accuracy:100,maxAccuracy:25,division:'Cluster 2'}).state,6);
+});
+
+test('a recent accurate GPS fix wins over a weaker network fix for ten seconds', () => {
+  const precise={lat:12.1,lon:77.1,accuracy:14,time:1000,valid:true};
+  const network={lat:12.11,lon:77.11,accuracy:100,time:9000,valid:true};
+  assert.equal(api.selectBestRecentFix(precise,network,10000).accuracy,14);
+  assert.equal(api.selectBestRecentFix(precise,{...network,time:12000},12000).accuracy,100);
+  assert.equal(api.selectBestRecentFix(null,network,9000).accuracy,100);
+});
+
+test('guide copy scopes forms and close-tree distances to the right states', () => {
+  const far=api.guideState({hasWork:true,fix:true,distance:160,direction:'south-west',division:'Cluster 2'});
+  assert.equal(far.line,'160 m south-west\nRecording opens when you arrive');
+  const nearest=api.guideState({hasWork:true,fix:true,arrived:true,plants:true,progress:'2 of 144 left',nearestTree:'B01-P0101, 0.0 m',nearestTreeName:'B01-P0101',nearestTreeNear:true});
+  assert.equal(nearest.line,'2 of 144 left, you are next to B01-P0101');
+  const forms=api.guideState({hasWork:true,fix:true,arrived:true,plants:true,chosen:true,tree:'B01-P0101',treeNear:true});
+  assert.equal(forms.state,10);
+  const outside=api.guideState({hasWork:true,fix:true,arrived:true,plants:true,chosen:true,tree:'B01-P0101',outsideReason:true});
+  assert.equal(outside.line,'Outside reason given');
+});
+
+test('arrival is immediate and departure requires three accurate fixes over six seconds', () => {
   const rules={near_meters:10,leave_meters:12,max_accuracy_meters:25};
   let state={ready:true};
-  for(const time of [0,2000,4000]) { state=api.evaluateReadiness(state,{valid:true,accuracy:10,time},20,rules); assert.equal(state.ready,true); }
-  state=api.evaluateReadiness(state,{valid:true,accuracy:10,time:6000},20,rules);
+  state=api.evaluateReadiness(state,{valid:true,accuracy:10},11,rules); assert.equal(state.ready,true);
+  state=api.evaluateReadiness(state,{valid:true,accuracy:10},12,rules); assert.equal(state.ready,true);
+  state=api.evaluateReadiness(state,{valid:true,accuracy:10,time:1000},12.01,rules); assert.equal(state.ready,true);
+  state=api.evaluateReadiness(state,{valid:true,accuracy:10,time:4000},12.01,rules); assert.equal(state.ready,true);
+  state=api.evaluateReadiness(state,{valid:true,accuracy:10,time:7000},12.01,rules);
   assert.equal(state.ready,false); assert.equal(state.reasonCode,'left');
+});
+
+test('weak GPS keeps an arrived worker recordable and exposes its amber accuracy warning', () => {
+  const rules = { near_meters: 50, leave_meters: 150, max_accuracy_meters: 25 };
+  const stillReady = api.evaluateReadiness({ ready: true }, { valid: true, accuracy: 60 }, 20, rules);
+  assert.equal(stillReady.ready, true);
+  const guide = api.guideState({ hasWork: true, fix: true, arrived: stillReady.ready, plants: true, chosen: true, tree: 'B01-P0017', treeNear: true, accuracy: 60, maxAccuracy: 25 });
+  assert.equal(guide.state, 10);
+  assert.equal(guide.canRecord, true);
+  assert.equal(guide.gpsWarning, true);
+  assert.equal(guide.gpsAccuracy, 60);
 });
 
 test('division edge distance handles interior, boundary, exterior, holes and multiple polygons', () => {
@@ -167,9 +216,59 @@ test('walk sequence exposes guidance and keeps layers read only until arrival', 
   assert.deepEqual(Array.from(seq,p=>p.state),[6,8,9,10,11,12,9]);
   assert.match(seq[0].line,/1.2 km north-east/);
   assert.equal(seq[0].canRecord,false);
-  assert.equal(seq[4].primary,'Save');
+  assert.equal(seq[4].primary,'');
   assert.equal(seq[5].headline,'B01-P0017 recorded');
+  assert.equal(seq[5].line,'Sent');
   assert.match(seq[5].primary,/B01-P0018/);
   const locked=api.formScope({form_layers:['f'],allowed_layers:['f'],divisions:[{properties:{division_id:'d',form_layers:['f']}}]},[],false,false,'worker')[0];
   assert.equal(locked.editable,false);
+});
+
+test('guide returns stable action ids for displayed controls and separates outside reason state', () => {
+  const guides = [
+    api.guideState({hasWork:false}), api.guideState({hasWork:true,newWork:true}),
+    api.guideState({hasWork:true,loading:true,failed:true}), api.guideState({hasWork:true,locationOff:true}),
+    api.guideState({hasWork:true,fix:false}), api.guideState({hasWork:true,fix:true,distance:100}),
+    api.guideState({hasWork:true,fix:true,arrived:true,plants:true}),
+    api.guideState({hasWork:true,fix:true,arrived:true,plants:true,chosen:true,tree:'T',treeDistance:20}),
+    api.guideState({hasWork:true,fix:true,arrived:true,plants:true,chosen:true,tree:'T',treeNear:true,outsideReason:true}),
+    api.guideState({hasWork:true,fix:true,arrived:true,plants:true,recorded:true,nextTree:'T, 4.2 m'}),
+    api.guideState({hasWork:true,fix:true,left:true,distance:20}), api.guideState({hasWork:true,fix:true,arrived:true,finish:true})
+  ];
+  const actions = new Set(guides.flatMap(guide => [guide.primaryAction,guide.secondaryAction,guide.tertiaryAction,guide.mapAction]).filter(Boolean));
+  for (const expected of ['refresh','start','later','retry','allowLocation','showDivision','showMe','directions','nearestTree','done','changeTree','cantReach','nextTree','anotherForm','finish','keepWorking']) assert.ok(actions.has(expected), `missing visible action id ${expected}`);
+  assert.equal(api.guideState({hasWork:true,fix:true,distance:1200,direction:'north-east'}).line, '1.2 km north-east\nRecording opens when you arrive');
+  assert.equal(api.guideState({hasWork:true,fix:true,arrived:true,plants:true,chosen:true,tree:'T',outsideReason:true,treeNear:true}).line, 'Outside reason given');
+});
+
+test('unsent record status is independent of queued position count', () => {
+  assert.equal(api.syncStatusText(0, false, false), 'All sent');
+  assert.equal(api.syncStatusText(1, false, false), '1 waiting · no signal');
+  assert.equal(api.guideState({hasWork:true,fix:true,arrived:true,plants:true,recorded:true,sent:false,offline:false,tree:'B01-P0101'}).line,'Saved. Sending');
+});
+
+test('the opened division wins over a nearer one and submitted work is never picked', () => {
+  const box = (assignment, status, lat) => ({ properties: { assignment, status }, geometry: { type: 'Polygon', coordinates: [[[77.0, lat], [77.001, lat], [77.001, lat + 0.0005], [77.0, lat + 0.0005], [77.0, lat]]] } });
+  const done = box('A11', 'Submitted', 13.001), chosen = box('A13', 'Assigned', 12.99), other = box('A14', 'Assigned', 13.002);
+  const loc = { lat: 13.0005, lon: 77.0005 };
+  assert.equal(api.pickDivision([done, chosen, other], 'A13', done, loc), chosen);
+  assert.equal(api.pickDivision([done, chosen, other], '', done, loc), other);
+  assert.equal(api.pickDivision([done], 'A11', done, loc), null);
+  assert.equal(api.pickDivision([done, chosen], '', null, null), chosen);
+});
+
+test('map fit puts every point inside the free area', () => {
+  for (const points of [[{x:8634000,y:1460000},{x:8634120,y:1460035}], [{x:8634000,y:1460000},{x:8634020,y:1460200}], [{x:8634000,y:1460000},{x:8634001,y:1460001}], [{x:79.569,y:12.0043},{x:79.5705,y:12.0056}]]) {
+    const width = 411, height = 891, top = 320, bottom = 520;
+    const e = api.fitExtent(points, width, height, top, bottom, 40);
+    // what QField does: buffer by 80 screen points of the larger side, then fill the screen
+    const u = Math.max((e.maxX - e.minX) / width, (e.maxY - e.minY) / height), b = 80 * u;
+    const scale = Math.max((e.maxX - e.minX + 2 * b) / width, (e.maxY - e.minY + 2 * b) / height);
+    const cx = (e.minX + e.maxX) / 2, cy = (e.minY + e.maxY) / 2;
+    for (const p of points) {
+      const sx = width / 2 + (p.x - cx) / scale, sy = height / 2 - (p.y - cy) / scale;
+      assert.ok(sx >= 39 && sx <= width - 39, `x ${sx}`);
+      assert.ok(sy >= top - 1 && sy <= bottom + 1, `y ${sy}`);
+    }
+  }
 });

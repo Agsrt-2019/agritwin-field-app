@@ -47,6 +47,14 @@ Page {
   property bool featureCreated: false
   property bool isVertical: false
   property bool isDraggable: false
+  property bool agritwinBuildEnabled: false
+  property string agritwinFormTitle: ""
+  property string agritwinTreeName: ""
+
+  function isAgriTwinPrimaryKeyField(fieldName) {
+    // QFieldCloud packages are GeoPackages: "fid" is always the key and fills itself.
+    return agritwinBuildEnabled && form.state === "Add" && fieldName === "fid";
+  }
 
   property double topMargin: 0.0
   property double leftMargin: 0.0
@@ -54,7 +62,9 @@ Page {
   property double bottomMargin: 0.0
 
   function requestCancel() {
-    if (!qfieldSettings.autoSave) {
+    if (agritwinBuildEnabled && form.state === "Add") {
+      cancelDialog.open();
+    } else if (!qfieldSettings.autoSave) {
       cancelDialog.open();
     } else {
       cancel();
@@ -754,7 +764,7 @@ Page {
       Item {
         id: fieldContainer
 
-        property bool isVisible: (Type === 'field' && EditorWidget !== "Hidden") || Type === 'relation'
+        property bool isVisible: ((Type === 'field' && EditorWidget !== "Hidden") || Type === 'relation') && !form.isAgriTwinPrimaryKeyField(Name)
 
         visible: isVisible
         height: isVisible ? childrenRect.height : 0
@@ -1133,7 +1143,12 @@ Page {
         font: QfTheme.strongFont
         color: QfTheme.mainTextColor
 
+        textFormat: Text.RichText
         text: {
+          if (form.agritwinBuildEnabled && form.agritwinFormTitle.length > 0) {
+            const tree = form.agritwinTreeName.length > 0 ? '<br/><span style="font-size:12px">' + form.agritwinTreeName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</span>' : '';
+            return form.agritwinFormTitle.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + tree;
+          }
           const featureModel = model.featureModel;
           var currentLayer = featureModel ? featureModel.currentLayer : null;
           var layerName = 'N/A';
@@ -1261,12 +1276,20 @@ Page {
     id: cancelDialog
     parent: mainWindow.contentItem
     z: 10000 // 1000s are embedded feature forms, user a higher value to insure the dialog will always show above embedded feature forms
-    title: qsTr("Cancel")
+    title: agritwinBuildEnabled && form.state === "Add" ? qsTr("Discard this record?") : qsTr("Cancel")
+    onAboutToShow: {
+      if (agritwinBuildEnabled && form.state === "Add") {
+        standardButton(Dialog.Ok).text = qsTr("Discard");
+        standardButton(Dialog.Cancel).text = qsTr("Keep editing");
+      }
+    }
     Label {
       width: parent.width
       wrapMode: Text.WordWrap
       text: {
-        if (setupOnly) {
+        if (agritwinBuildEnabled && form.state === "Add") {
+          return qsTr("Nothing has been saved yet.");
+        } else if (setupOnly) {
           return qsTr("You are about to cancel the feature setup, proceed?");
         } else if (form.state === 'Add') {
           return qsTr("You are about to dismiss the new feature, proceed?");

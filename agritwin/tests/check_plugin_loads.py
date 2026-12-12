@@ -9,7 +9,7 @@ from PySide6.QtQml import QQmlApplicationEngine, QQmlComponent
 from PySide6.QtQuick import QQuickItem
 app = QGuiApplication(sys.argv)
 eng = QQmlApplicationEngine(); eng.addImportPath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'qml_stubs'))
-eng.loadData(b'import QtQuick\nimport QtQuick.Window\nWindow { width: 412; height: 892; visible: false; Item { objectName: "welcomeScreen"; anchors.fill: parent } Item { objectName: "positionSource"; property var positionInformation: null; property bool active: false } Item { objectName: "positioningSettings"; property bool positioningActivated: false } }')
+eng.loadData(b'import QtQuick\nimport QtQuick.Window\nWindow { width: 412; height: 892; visible: false; Item { objectName: "welcomeScreen"; anchors.fill: parent } Item { objectName: "dashBoard"; property var activeLayer: null } Item { objectName: "positionSource"; property var positionInformation: null; property bool active: false } Item { objectName: "positioningSettings"; property bool positioningActivated: false } }')
 win = eng.rootObjects()[0]
 class Settings(QObject):
     def __init__(self): super().__init__(); self.values = {}
@@ -20,14 +20,32 @@ class Settings(QObject):
     @Slot(str)
     def remove(self, k): self.values.pop(k, None)
 class CloudProject(QObject):
-    def __init__(self): super().__init__(); self._local_path = '/local/field-package.qgs'; self.status_value = 0
+    def __init__(self): super().__init__(); self._id = 'cb9a5ce9-6538-44ef-b323-d1bae6b06dfa'; self._local_path = '/local/field-package.qgs'; self.status_value = 0; self._deltas_count = 0; self._auto_push_enabled = False; self._auto_push_interval_mins = 30; self.push_calls = []; self.push_error = False
     localPathChanged = Signal()
     statusChanged = Signal()
+    deltasCountChanged = Signal()
+    autoPushEnabledChanged = Signal()
+    autoPushIntervalMinsChanged = Signal()
     def setLocalPath(self, value): self._local_path = value; self.localPathChanged.emit()
     def setStatus(self, value): self.status_value = value; self.statusChanged.emit()
+    @Slot(int)
+    def setDeltasCount(self, value): self._deltas_count = int(value); self.deltasCountChanged.emit()
+    def setAutoPushEnabled(self, value): self._auto_push_enabled = bool(value); self.autoPushEnabledChanged.emit()
+    def setAutoPushIntervalMins(self, value): self._auto_push_interval_mins = int(value); self.autoPushIntervalMinsChanged.emit()
+    id = Property(str, lambda self: self._id)
     localPath = Property(str, lambda self: self._local_path, setLocalPath, notify=localPathChanged)
     name = Property(str, lambda self: 'Field package')
     status = Property(int, lambda self: self.status_value, setStatus, notify=statusChanged)
+    deltasCount = Property(int, lambda self: self._deltas_count, setDeltasCount, notify=deltasCountChanged)
+    autoPushEnabled = Property(bool, lambda self: self._auto_push_enabled, setAutoPushEnabled, notify=autoPushEnabledChanged)
+    autoPushIntervalMins = Property(int, lambda self: self._auto_push_interval_mins, setAutoPushIntervalMins, notify=autoPushIntervalMinsChanged)
+    @Slot(bool)
+    def push(self, force):
+        self.push_calls.append(bool(force))
+        def finished():
+            if not self.push_error: self.setDeltasCount(0)
+            projects.pushFinished.emit(self._id, False, self.push_error, 'push failed' if self.push_error else '')
+        QTimer.singleShot(0, finished)
 class CloudProjects(QObject):
     currentProjectIdChanged = Signal()
     isRefreshingChanged = Signal()
@@ -39,6 +57,7 @@ class CloudProjects(QObject):
     @Slot(str)
     def setCurrentProjectId(self, value): self._current_project_id = str(value); self.currentProjectIdChanged.emit()
     currentProjectId = Property(str, getCurrentProjectId, setCurrentProjectId, notify=currentProjectIdChanged)
+    currentProject = Property(QObject, lambda self: project if self._current_project_id == project.id else None, notify=currentProjectIdChanged)
     packageCount = Property(int, lambda self: self.package_count)
     def __init__(self): super().__init__(); self.appended = []; self.package_count = 0; self.async_mode = False; self._current_project_id = 'cb9a5ce9-6538-44ef-b323-d1bae6b06dfa'
     appendCount = Property(int, lambda self: sum(1 for value in self.appended if not value.startswith('download:')))
@@ -107,13 +126,63 @@ class CloudConnection(QObject):
     def logout(self): self.setStatus(0)
     @Slot()
     def cancelLogin(self): self.setStatus(0)
+class FeatureFields(QObject):
+    @Slot(str, result=int)
+    def indexFromName(self, name): return {'plant_id': 0, 'outside_reason': 1}.get(str(name), -1)
+class FieldLayer(QObject):
+    def __init__(self): super().__init__(); self._readonly = True; self._subset = ''; self._flags = 0; self._fields = FeatureFields()
+    name = Property(str, lambda self: 'disease_verification_agritwin_field')
+    crs = Property(str, lambda self: 'EPSG:4326')
+    fields = Property(QObject, lambda self: self._fields)
+    readOnly = Property(bool, lambda self: self._readonly, lambda self, value: setattr(self, '_readonly', bool(value)))
+    subsetString = Property(str, lambda self: self._subset, lambda self, value: setattr(self, '_subset', str(value)))
+    flags = Property(int, lambda self: self._flags, lambda self, value: setattr(self, '_flags', int(value)))
+class FeatureObject(QObject):
+    def __init__(self, fields=None, geometry=None): super().__init__(); self.attributes = {}; self.fields = fields; self.geometry_value = geometry
+    geometry = Property('QVariant', lambda self: self.geometry_value)
+    @Slot(int, 'QVariant')
+    def setAttribute(self, index, value): self.attributes[int(index)] = value
+class FeatureModel(QObject):
+    def __init__(self): super().__init__(); self._feature = None
+    feature = Property(QObject, lambda self: self._feature, lambda self, value: setattr(self, '_feature', value))
+    @Slot()
+    def resetAttributes(self): pass
+class FeatureForm(QObject):
+    confirmed = Signal()
+    saved = Signal()
+    cancelled = Signal()
+    def __init__(self, drawer): super().__init__(); self.drawer = drawer
+    @Slot()
+    def commit(self): self.confirmed.emit() if self.drawer.state_value == 'Add' else self.saved.emit()
+    @Slot()
+    def cancel(self): self.cancelled.emit(); self.drawer.close()
+class FeatureDrawer(QObject):
+    openedChanged = Signal()
+    stateChanged = Signal()
+    def __init__(self):
+        super().__init__(); self.opened_value = False; self.state_value = 'Add'; self.feature_model = FeatureModel(); self.form = FeatureForm(self)
+        self.setObjectName('overlayFeatureFormDrawer'); self.feature_model.setParent(self); self.form.setParent(self)
+    opened = Property(bool, lambda self: self.opened_value, notify=openedChanged)
+    state = Property(str, lambda self: self.state_value, lambda self, value: (setattr(self, 'state_value', str(value)), self.stateChanged.emit()))
+    featureModel = Property(QObject, lambda self: self.feature_model)
+    featureForm = Property(QObject, lambda self: self.form)
+    @Slot()
+    def open(self): self.opened_value = True; self.openedChanged.emit()
+    @Slot()
+    def close(self): self.opened_value = False; self.openedChanged.emit()
+class FeatureUtilsStub(QObject):
+    @Slot(QObject, 'QVariant', result=QObject)
+    def createBlankFeature(self, fields, geometry): return FeatureObject(fields, geometry)
 class Project(QObject):
     isDirtyChanged = Signal(bool)
     fileNameChanged = Signal()
     isDirty = Property(bool, lambda self: False, notify=isDirtyChanged)
     fileName = Property(str, lambda self: '/local/field-package.qgs', notify=fileNameChanged)
+    def __init__(self): super().__init__(); self.loaded = False; self.layer = FieldLayer()
     @Slot(str, result=QObject)
-    def mapLayer(self, layer_id): return None
+    def mapLayer(self, layer_id): return self.layer if self.loaded and str(layer_id) == 'disease_verification' else None
+    @Slot(bool)
+    def setLoaded(self, value): self.loaded = bool(value)
     @Slot(bool)
     def setDirty(self, dirty): pass
 class ProjectUtilsStub(QObject):
@@ -135,6 +204,8 @@ connection = CloudConnection()
 connection.setObjectName('cloudConnection')
 connection.setParent(win)
 project_obj, project_utils, crs_utils = Project(), ProjectUtilsStub(), CrsUtils()
+feature_drawer, feature_utils = FeatureDrawer(), FeatureUtilsStub()
+feature_drawer.setParent(win)
 class Iface(QObject):
     loadProjectEnded = Signal(str, str)
     def __init__(self): super().__init__(); self.loaded = []
@@ -151,7 +222,7 @@ class Iface(QObject):
     @Slot(str, str)
     def loadFile(self, p, name): self.loaded.append((p, name))
     @Slot(str, str)
-    def finishProjectLoad(self, path, name): self.loadProjectEnded.emit(path, name)
+    def finishProjectLoad(self, path, name): project_obj.setLoaded(True); self.loadProjectEnded.emit(path, name)
 iface, settings = Iface(), Settings()
 QtQml.qmlRegisterType(CloudConnection, 'org.qfield.core', 1, 0, 'QfCloudConnection')
 QtQml.qmlRegisterModule('org.qfield', 1, 0)
@@ -159,7 +230,7 @@ import ctypes, glob, re, subprocess
 qtqml_lib = ctypes.CDLL(glob.glob(os.path.dirname(QtQml.__file__) + '/Qt/lib/libQt6Qml.so.6')[0])
 register_import = re.search(r'_Z\w*qmlRegisterModuleImportPKc\w*', subprocess.run(['nm', '-D', qtqml_lib._name], capture_output=True, text=True).stdout).group(0)
 getattr(qtqml_lib, register_import)(b'org.qfield', -1, b'org.qfield.core', -1, -1)
-ctx = eng.rootContext(); ctx.setContextProperty('iface', iface); ctx.setContextProperty('settings', settings); ctx.setContextProperty('qgisProject', project_obj); ctx.setContextProperty('ProjectUtils', project_utils); ctx.setContextProperty('CoordinateReferenceSystemUtils', crs_utils); ctx.setContextProperty('agritwinBuild', True)
+ctx = eng.rootContext(); ctx.setContextProperty('iface', iface); ctx.setContextProperty('settings', settings); ctx.setContextProperty('qgisProject', project_obj); ctx.setContextProperty('ProjectUtils', project_utils); ctx.setContextProperty('CoordinateReferenceSystemUtils', crs_utils); ctx.setContextProperty('FeatureUtils', feature_utils); ctx.setContextProperty('agritwinBuild', True)
 warnings = []
 eng.warnings.connect(lambda ws: warnings.extend(w.toString() for w in ws))
 plugin_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'plugins', 'agritwin_home'))
@@ -169,11 +240,31 @@ print('legacy field project UI is excluded by the app loader:', legacy_guard)
 mobile_qml = open(os.path.abspath(os.path.join(plugin_dir, '..', '..', '..', 'src', 'app', 'qml', 'QgisMobileapp.qml')), encoding='utf-8').read()
 map_modes_guarded = all(value in mobile_qml for value in ('property bool agritwinMapMode:', 'property bool agritwinToolsMode:', 'visible: !mainWindow.agritwinMapMode', 'positioningInformationViewEnabled: !mainWindow.agritwinMapMode'))
 plugin_source = open(os.path.join(plugin_dir, 'main.qml'), encoding='utf-8').read()
+division_source = open(os.path.join(plugin_dir, 'DivisionMapScreen.qml'), encoding='utf-8').read()
+cloud_property_names = {project.metaObject().property(i).name() for i in range(project.metaObject().propertyCount())}
+cloud_header = open(os.path.abspath(os.path.join(plugin_dir, '..', '..', '..', 'src', 'core', 'qfieldcloud', 'qfcloudproject.h')), encoding='utf-8').read()
+declared_cloud_properties = set(re.findall(r'Q_PROPERTY\s*\([^\n]*?\s+(\w+)\s+READ\b', cloud_header))
+assert not ({'isDirty', 'hasLocalChanges'} & cloud_property_names)
+assert all(name in cloud_property_names for name in ('id', 'status', 'deltasCount', 'autoPushEnabled', 'autoPushIntervalMins')) and (cloud_property_names - {'objectName'}) <= declared_cloud_properties
+assert project.metaObject().indexOfMethod('push(bool)') >= 0
+assert ctx.contextProperty('projectInfo') is None
+project_obj.setLoaded(False); layer_hidden_until_load = project_obj.mapLayer('disease_verification') is None
+project_obj.setLoaded(True); layers_after_load = project_obj.mapLayer('disease_verification') is not None
+form_events = {'confirmed': 0, 'saved': 0, 'cancelled': 0}
+feature_drawer.form.confirmed.connect(lambda: form_events.__setitem__('confirmed', form_events['confirmed'] + 1))
+feature_drawer.form.saved.connect(lambda: form_events.__setitem__('saved', form_events['saved'] + 1))
+feature_drawer.form.cancelled.connect(lambda: form_events.__setitem__('cancelled', form_events['cancelled'] + 1))
+feature_drawer.state = 'Add'; feature_drawer.form.commit(); feature_drawer.state = 'Edit'; feature_drawer.form.commit(); feature_drawer.form.cancel()
+form_signal_honesty = form_events == {'confirmed': 1, 'saved': 1, 'cancelled': 1}
+stub_honesty = layer_hidden_until_load and layers_after_load and form_signal_honesty
+print('stub honesty and load behavior:', stub_honesty, 'cloud invalid props absent', 'no global projectInfo', form_events)
+if not stub_honesty: sys.exit(1)
 resume_refresh_wired = 'interval: 60000' in plugin_source and 'onApplicationResumed()' in plugin_source and 'ensureCloudSession(true)' in plugin_source
 cross_component_timer_safe = 'divisionScreen.sentBackOpen' in plugin_source and 'divisionScreen.sentBack.visible' not in plugin_source
 username_casefolded = "String(fieldScope.username || '').toLowerCase() !== cloudUser.toLowerCase()" in plugin_source
 guide_guarded = mobile_qml.count('QfGuide {') == mobile_qml.count('visible: !mainWindow.agritwinBuildEnabled') and 'if (!mainWindow.agritwinBuildEnabled) cloudMenuTour.runTour()' in mobile_qml
-overlay_style_wired = 'styleAgriTwinOverlay(plantLayer, true)' in plugin_source and 'styleAgriTwinOverlay(boundary, false)' in plugin_source
+overlay_style_wired = 'id: guidanceCanvas' in plugin_source or 'id: guidanceCanvas' in division_source
+overlay_style_wired = overlay_style_wired and division_source.count('root.markerClusters.forEach(function(g)') == 1 and 'Repeater { model: root.mapPlants' not in division_source
 enum_component = QQmlComponent(eng)
 enum_component.setData(b'import QtQuick\nimport org.qfield\nQtObject { property int loggedInValue: QfCloudConnection.LoggedIn }', QUrl())
 enum_object = enum_component.create(ctx)
@@ -205,14 +296,19 @@ if obj:
 integration_payload = {'updated_at':'2026-12-12T09:00:00Z','divisions':[{'assignment':'ASN-9','division':'SURVEY-R1-DIV01','division_label':'Cluster 1 (B03, 151 plants)','farm':'Test farm','due':None,'status':'Assigned','forms':['disease_verification_agritwin_x'],'qfield_project_id':'cb9a5ce9-6538-44ef-b323-d1bae6b06dfa'}],'projects':['cb9a5ce9-6538-44ef-b323-d1bae6b06dfa']}
 if obj:
     harness = QQmlComponent(eng)
-    harness.setData(b'import QtQuick\nimport org.qfield\nItem { property var plugin; property string payload; property bool regressionPassed: false; Component.onCompleted: { var data = JSON.parse(payload), id = "cb9a5ce9-6538-44ef-b323-d1bae6b06dfa"; plugin.todayData = data; plugin.divisions = plugin.divisionsWithMetadata(data); var chips = plugin.divisions.length === 1 && plugin.divisions[0].forms.length === 1 && plugin.divisions[0].forms[0] === "Disease verification"; plugin.openDivision(plugin.divisions[0]); plugin.activeDivision = { properties: { assignment: "ASN-9", plants: [] } }; plugin.openMap(); var preservedLoadedProject = plugin.screen === "field" && iface.loadedCount === 0; var locationEnabled = plugin.positionActivationAttempted; var beforeLayers = plugin.divisionLayerIds.length; plugin.fieldProjectId = id; plugin.selectedAssignment = "ASN-9"; plugin.fieldScope = {divisions: [{type:"Feature",geometry:{type:"Polygon",coordinates:[[[77,12],[77.001,12],[77.001,12.001],[77,12]]]},properties:{assignment:"ASN-9",division_id:"D-9",plants:[{id:"P-1",lon:77,lat:12}]}}]}; plugin.cloudProjectsModel.currentProjectId = ""; plugin.ensureDivisionOverlay(); var scopeWaitedForLoad = plugin.divisionLayerIds.length === beforeLayers; plugin.cloudProjectsModel.loadCurrentProject(id); iface.finishProjectLoad("/local/field-package.qgs", "Field package"); var onceCount = plugin.divisionLayerIds.length; plugin.ensureDivisionOverlay(); var scopeDrewOnce = onceCount === 2 && plugin.divisionLayerIds.length === onceCount; plugin.divisions = [{assignment:"S",badge:"Submitted",project:id},{assignment:"A",badge:"To do",project:id},{assignment:"B",badge:"In progress",project:id}]; plugin.selectedAssignment = "B"; plugin.activeDivision = null; plugin.openMap(); var tappedDivisionSelected = plugin.selectedAssignment === "B"; var pillLabels = plugin.fallbackMapPillLabel(false,false) === "No division assigned" && plugin.fallbackMapPillLabel(false,true) === "Preparing map" && plugin.fallbackMapPillLabel(true,true) === "Downloading map"; plugin.cloudProjectsModel.setProjectLocalPath(""); plugin.pendingOpenProject = id; plugin.mapDownloadError = "Waiting for field account sign in."; plugin.cloudConnection.status = QfCloudConnection.LoggedIn; var cloudLoginStarted = !plugin.mapDownloadError && plugin.downloadInFlight === id && plugin.cloudProjectsModel.appendCount === 1; plugin.cloudProjectsModel.failDownload(id); var failureCleared = !plugin.downloadInFlight && !plugin.pendingOpenProject && !!plugin.mapDownloadError; plugin.openDivision({project:id,assignment:"B"}); var retryStarted = plugin.pendingOpenProject === id && plugin.downloadInFlight === id && !plugin.mapDownloadError && plugin.cloudProjectsModel.appendCount === 2; plugin.fieldQueue = [{ lat: 1, lon: 2 }]; plugin.donePlants = { p: true }; plugin.returnedRecords = [{ id: 1 }]; plugin.updatedAt = "old"; plugin.downloadIds = ["old"]; plugin.downloadInFlight = "old"; plugin.pendingOpenProject = "old"; plugin.finishSignOut(); var cleanState = !plugin.todayData.projects && !plugin.downloadIds.length && !plugin.downloadInFlight && !plugin.pendingOpenProject && !plugin.selectedAssignment && !plugin.activeDivision && !plugin.fieldScope && !plugin.fieldProjectId && !plugin.divisionLayerIds.length && !plugin.choiceLayerId && !plugin.permitsLayerId && !plugin.divisions.length && !Object.keys(plugin.donePlants).length && !plugin.returnedRecords.length && !plugin.updatedAt && !plugin.fieldQueue.length; var queuePreserved = JSON.parse(settings.value("agritwin/field_queue/" + id + "/", "[]")).length === 1; plugin.cloudProjectsModel.clearAppended(); plugin.cloudProjectsModel.setProjectLocalPath(""); plugin.cloudConnection.status = QfCloudConnection.LoggedIn; plugin.todayData = { projects: [id] }; plugin.beginDownloads(); var secondWorkerStarted = plugin.cloudProjectsModel.appendCount === 0 && plugin.cloudProjectsModel.findProject(id).status === 2 && plugin.downloadsStarted; regressionPassed = chips && scopeWaitedForLoad && scopeDrewOnce && preservedLoadedProject && locationEnabled && tappedDivisionSelected && pillLabels && cloudLoginStarted && failureCleared && retryStarted && cleanState && queuePreserved && secondWorkerStarted; console.log("plugin regression cases", regressionPassed, chips, scopeWaitedForLoad, scopeDrewOnce, preservedLoadedProject, locationEnabled, tappedDivisionSelected, pillLabels, cloudLoginStarted, failureCleared, retryStarted, cleanState, queuePreserved, secondWorkerStarted); } }', QUrl())
+    harness.setData(b'import QtQuick\nimport org.qfield\nItem { property var plugin; property string payload; property bool regressionPassed: false; Component.onCompleted: { var data = JSON.parse(payload), id = "cb9a5ce9-6538-44ef-b323-d1bae6b06dfa"; plugin.todayData = data; plugin.divisions = plugin.divisionsWithMetadata(data); var chips = plugin.divisions.length === 1 && plugin.divisions[0].forms.length === 1 && plugin.divisions[0].forms[0] === "Disease Verification"; plugin.openDivision(plugin.divisions[0]); plugin.activeDivision = { properties: { assignment: "ASN-9", plants: [] } }; plugin.openMap(); var preservedLoadedProject = plugin.screen === "field" && iface.loadedCount === 0; var locationEnabled = plugin.positionActivationAttempted; var beforeLayers = plugin.divisionLayerIds.length; plugin.fieldProjectId = id; plugin.selectedAssignment = "ASN-9"; plugin.fieldScope = {divisions: [{type:"Feature",geometry:{type:"Polygon",coordinates:[[[77,12],[77.001,12],[77.001,12.001],[77,12]]]},properties:{assignment:"ASN-9",division_id:"D-9",plants:[{id:"P-1",lon:77,lat:12}]}}]}; plugin.cloudProjectsModel.currentProjectId = ""; plugin.ensureDivisionOverlay(); var scopeWaitedForLoad = plugin.divisionLayerIds.length === beforeLayers; plugin.cloudProjectsModel.loadCurrentProject(id); iface.finishProjectLoad("/local/field-package.qgs", "Field package"); var onceCount = plugin.divisionLayerIds.length; plugin.ensureDivisionOverlay(); var scopeDrewOnce = onceCount === 0 && plugin.divisionLayerIds.length === onceCount; plugin.divisions = [{assignment:"S",badge:"Submitted",project:id},{assignment:"A",badge:"To do",project:id},{assignment:"B",badge:"In progress",project:id}]; plugin.selectedAssignment = "B"; plugin.activeDivision = null; plugin.openMap(); var tappedDivisionSelected = plugin.selectedAssignment === "B"; var pillLabels = plugin.fallbackMapPillLabel(false,false) === "No division assigned" && plugin.fallbackMapPillLabel(false,true) === "Preparing map" && plugin.fallbackMapPillLabel(true,true) === "Downloading map"; plugin.cloudProjectsModel.setProjectLocalPath(""); plugin.pendingOpenProject = id; plugin.mapDownloadError = "Waiting for field account sign in."; plugin.cloudConnection.status = QfCloudConnection.LoggedIn; var cloudLoginStarted = !plugin.mapDownloadError && plugin.downloadInFlight === id && plugin.cloudProjectsModel.appendCount === 1; plugin.cloudProjectsModel.failDownload(id); var failureCleared = !plugin.downloadInFlight && !plugin.pendingOpenProject && !!plugin.mapDownloadError; plugin.openDivision({project:id,assignment:"B"}); var retryStarted = plugin.pendingOpenProject === id && plugin.downloadInFlight === id && !plugin.mapDownloadError && plugin.cloudProjectsModel.appendCount === 2; plugin.fieldQueue = [{ lat: 1, lon: 2 }]; plugin.donePlants = { p: true }; plugin.returnedRecords = [{ id: 1 }]; plugin.updatedAt = "old"; plugin.downloadIds = ["old"]; plugin.downloadInFlight = "old"; plugin.pendingOpenProject = "old"; plugin.finishSignOut(); var cleanState = !plugin.todayData.projects && !plugin.downloadIds.length && !plugin.downloadInFlight && !plugin.pendingOpenProject && !plugin.selectedAssignment && !plugin.activeDivision && !plugin.fieldScope && !plugin.fieldProjectId && !plugin.divisionLayerIds.length && !plugin.choiceLayerId && !plugin.permitsLayerId && !plugin.divisions.length && !Object.keys(plugin.donePlants).length && !plugin.returnedRecords.length && !plugin.updatedAt && !plugin.fieldQueue.length; var queuePreserved = JSON.parse(settings.value("agritwin/field_queue/" + id + "/", "[]")).length === 1; plugin.cloudProjectsModel.clearAppended(); plugin.cloudProjectsModel.setProjectLocalPath(""); plugin.cloudConnection.status = QfCloudConnection.LoggedIn; plugin.todayData = { projects: [id] }; plugin.beginDownloads(); var secondWorkerStarted = plugin.cloudProjectsModel.appendCount === 0 && plugin.cloudProjectsModel.findProject(id).status === 2 && plugin.downloadsStarted; var cloudProject = plugin.cloudProjectsModel.findProject(id); cloudProject.setDeltasCount(1); var finishPending = plugin.projectHasPendingChanges(); cloudProject.setDeltasCount(0); plugin.fieldQueue = [{lat:1,lon:2}]; plugin.refreshUnsentRecords(); var queuedPositionAloneAllowed = !plugin.projectHasPendingChanges() && plugin.unsentRecords === 0; cloudProject.setDeltasCount(1); plugin.fieldQueue = []; plugin.sendEverything(); regressionPassed = chips && scopeWaitedForLoad && scopeDrewOnce && preservedLoadedProject && locationEnabled && tappedDivisionSelected && pillLabels && cloudLoginStarted && failureCleared && retryStarted && cleanState && queuePreserved && secondWorkerStarted && finishPending && queuedPositionAloneAllowed; console.log("plugin regression cases", regressionPassed, chips, scopeWaitedForLoad, scopeDrewOnce, preservedLoadedProject, locationEnabled, tappedDivisionSelected, pillLabels, cloudLoginStarted, failureCleared, retryStarted, cleanState, queuePreserved, secondWorkerStarted, finishPending, queuedPositionAloneAllowed); } }', QUrl())
     import json
     runner = harness.createWithInitialProperties({'plugin':obj,'payload':json.dumps(integration_payload)}, ctx)
     QCoreApplication.processEvents()
     integration_ok = bool(runner) and iface.loaded == [] and runner.property('regressionPassed')
-    print('already loaded assigned project stayed open without reload:', integration_ok, iface.loaded)
+    send_now_false = bool(project.push_calls and project.push_calls[-1] is False)
+    integration_ok = integration_ok and send_now_false
+    print('already loaded project, pending finish, queue-only GPS, Send now push(false):', integration_ok, send_now_false, iface.loaded)
     if runner: runner.deleteLater()
 else: integration_ok = False
+
+behavior_runtime_ok = stub_honesty
+print('stub contract: layer unavailable until load; Add/Edit/cancel emit confirmed/saved/cancelled')
 
 scenario_harness = QQmlComponent(eng)
 scenario_harness.setData(b'''import QtQuick
@@ -317,7 +413,7 @@ for filename in screen_files:
     if filename == 'TodayScreen.qml':
         cases = [
             {'divisions': [], 'workerName': 'Worker', 'loading': False, 'errorText': ''},
-            {'divisions': [{'title': 'North field', 'subtitle': 'Farm', 'badge': 'Assigned', 'forms': ['Disease verification'], 'due_label': '', 'project': 'project-9', 'done_count': 0, 'total_count': 2}], 'workerName': 'Worker', 'loading': False, 'errorText': ''},
+            {'divisions': [{'title': 'North field', 'subtitle': 'Farm', 'badge': 'Assigned', 'forms': ['Disease verification'], 'due_label': '', 'project': 'project-9', 'done_count': 0, 'total_count': 2}], 'active': {'title': 'North field', 'subtitle': 'Farm', 'badge': 'Assigned', 'forms': ['Disease verification'], 'due_label': '', 'project': 'project-9', 'done_count': 0, 'total_count': 2}, 'workerName': 'Worker', 'loading': False, 'errorText': ''},
         ]
     for case_index, case_data in enumerate(cases):
         initial = {'graphite': graphite, 'visible': True, 'width': 412, 'height': 892}
@@ -334,9 +430,7 @@ for filename in screen_files:
             stack = [screen]; objects = []
             while stack:
                 item = stack.pop(); objects.append(item); stack.extend(item.childItems() if isinstance(item, QQuickItem) else [])
-            chip_row = next((item for item in objects if item.objectName() == 'divisionFormChips'), None)
-            chip_repeater = next((item for item in objects if item.objectName() == 'divisionFormChipRepeater'), None)
-            chip_present = bool(chip_row and chip_row.property('visible') and chip_repeater and chip_repeater.property('count') == 1)
+            chip_present = any(item.metaObject().className().endswith('Text') and str(item.property('text')) == 'Disease verification' and item.isVisible() for item in objects)
             print('today assignment form chip present:', chip_present)
             if not chip_present: screen_failures.append('TodayScreen.qml: assignment form chip missing')
         print('screen-created:', filename + (' case ' + str(case_index + 1) if filename in ('TodayScreen.qml', 'DivisionMapScreen.qml') else ''))
@@ -363,7 +457,7 @@ QTimer.singleShot(1200, cleanup); app.exec()
 print('cloud account session and download scenarios:', scenario_ok, 'stage', scenario_stage)
 bad = [w for w in warnings if re.search(r'\b(TypeError|ReferenceError)\b', w, re.IGNORECASE)]
 for w in bad: print('QML WARNING:', w)
-ok = obj_created and obj_screen == 'signin' and not w_visible and back_navigation_ok and integration_ok and scenario_ok and legacy_guard and map_modes_guarded and resume_refresh_wired and username_casefolded and cross_component_timer_safe and guide_guarded and overlay_style_wired and enum_value_ok and not screen_failures and not bad
+ok = obj_created and obj_screen == 'signin' and not w_visible and back_navigation_ok and integration_ok and behavior_runtime_ok and scenario_ok and legacy_guard and map_modes_guarded and resume_refresh_wired and username_casefolded and cross_component_timer_safe and guide_guarded and overlay_style_wired and enum_value_ok and not screen_failures and not bad
 for failure in screen_failures: print('SCREEN LOAD ERROR:', failure)
 print('plugin-load-ok' if ok else 'PLUGIN LOAD FAILED')
 sys.exit(0 if ok else 1)

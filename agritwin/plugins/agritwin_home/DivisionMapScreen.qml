@@ -15,7 +15,12 @@ Item {
   property var guide: ({ state: 5, headline: 'Finding your location', line: 'Stand in the open for a clear signal', primary: '', secondary: '', canRecord: false })
   property string statusText: 'Waiting for GPS…'
   property var plants: []
+  property var mapPlants: []
+  property var markerClusters: []
+  property string markerClusterKey: ''
+  property var clusterChoice: []
   property var formLayers: []
+  readonly property bool formsShown: root.guide.state === 10 || root.guide.state === 13 || (root.guide.state === 12 && root.formListOpen)
   property var returnedRecords: []
   property string sentBackMessage: ''
   property string fieldMessage: ''
@@ -28,22 +33,28 @@ Item {
   property int queueLength: 0
   property bool positionCollapsed: false
   property bool sentBackOpen: sentBack.visible
-  readonly property real mapViewportTop: Math.max(mapTopControls.y + mapTopControls.height, root.safeTop + 74 + root.metrics.touch * 3 + root.metrics.cardGap * 2)
-  readonly property real mapViewportBottom: bottomPanel.y
+  readonly property real mapViewportTop: Math.max(mapTopControls.y + mapTopControls.height, root.safeTop + 74 + root.metrics.touch * 3 + root.metrics.cardGap * 2) + 48
+  readonly property real mapViewportBottom: Math.max(mapViewportTop, bottomPanel.y - 48)
   property var positionRows: []
   property string accuracyText: "-"
+  property string guidanceDistance: ""
   property string divisionName: root.selected ? String(root.selected.properties.division_label || root.selected.properties.label || root.selected.properties.division_name || root.selected.properties.division_id || "Division") : ""
   property int doneCount: root.selected && root.selected.properties.done_count !== undefined ? Number(root.selected.properties.done_count) : 0
   property int totalCount: root.selected && root.selected.properties.plants ? root.selected.properties.plants.length : 0
   property int nearbyCount: root.plants.length
+  readonly property real formListMaxHeight: Math.max(60, Math.floor((Math.min(root.height * 0.4, 360) - 24) / 60) * 60 + 24)
   signal syncRequested()
   signal plantPickerRequested()
+  signal actionRequested(string actionId, string layerId)
+  signal markerTapped(var plant)
   signal navigationRequested(string destination)
   property var chosenPlant: null
   property bool plantGateOpen: false
   property bool pickerOpen: false
   property bool finishConfirmOpen: finishConfirm.visible
   property bool pickerReasonShown: false
+  property bool formListOpen: false
+  property bool workerOutsideViewport: false
   property string errorText: ''
   signal plantSelected(var plant)
   signal divisionSelected(var division)
@@ -54,6 +65,7 @@ Item {
   signal backRequested()
   signal retryPositioningRequested()
   signal directionsRequested()
+  signal nextTreeRequested()
   function dismissModalForBack() {
     if (picker.visible) { root.pickerOpen = false; return true; }
     if (sentBack.visible) { sentBack.visible = false; return true; }
@@ -78,8 +90,75 @@ Item {
     root.accuracyText = info && info.haccValid ? "±" + String(Math.round(info.hacc)) + " m" : "-";
   }
   Timer { interval: 1000; repeat: true; running: root.visible; onTriggered: root.refreshPositionRows() }
+  Timer {
+    interval: 700
+    repeat: true
+    running: root.visible && (root.guide.state === 6 || root.guide.state === 9) && !!root.currentFix && !!root.mapSettings
+    onTriggered: {
+      var worker = guidanceCanvas.point(root.currentFix.lat, root.currentFix.lon);
+      var outside = worker.x < 12 || worker.x > root.width - 12 || worker.y < root.mapViewportTop || worker.y > root.mapViewportBottom;
+      if (outside && !root.workerOutsideViewport) root.actionRequested(root.guide.state === 6 ? 'showDivision' : 'showMe', '');
+      root.workerOutsideViewport = outside;
+    }
+  }
+  Canvas { id: guidanceCanvas; anchors.fill: parent; z: 1; renderTarget: Canvas.FramebufferObject
+    function point(lat, lon) {
+      if (!root.mapSettings) return Qt.point(-1000,-1000);
+      var mapPoint = GeometryUtils.reprojectPoint(GeometryUtils.point(Number(lon),Number(lat)),CoordinateReferenceSystemUtils.wgs84Crs(),root.mapSettings.destinationCrs);
+      return root.mapSettings.coordinateToScreen(mapPoint);
+    }
+    onPaint: {
+      var c=getContext('2d'); c.reset(); c.clearRect(0,0,width,height); var ms=root.mapSettings; if(!ms) return;
+      var feature=root.selected, props=feature && feature.properties || {}, geometry=feature && feature.geometry;
+      function drawRing(ring) { if(!ring || !ring.length) return; c.beginPath(); ring.forEach(function(x,i){var q=point(x[1],x[0]); if(i)c.lineTo(q.x,q.y);else c.moveTo(q.x,q.y);}); c.closePath(); c.fillStyle='rgba(33,118,69,0.08)'; c.fill(); c.strokeStyle='#ffffff'; c.lineWidth=5; c.stroke(); c.strokeStyle='#237a48'; c.lineWidth=2.5; c.stroke(); }
+      if(geometry && geometry.type==='Polygon') geometry.coordinates.forEach(drawRing);
+      if(geometry && geometry.type==='MultiPolygon') geometry.coordinates.forEach(function(poly){poly.forEach(drawRing);});
+      var labelPoint=null, labelText=String(root.guidanceDistance || ''), labelWidth=0;
+      root.markerClusters.forEach(function(g){
+        if(g.plants.length>1){c.beginPath();c.arc(g.x,g.y,13,0,Math.PI*2);c.fillStyle=g.plants.every(function(p){return p.done;})?'#267b43':'#173423';c.fill();c.strokeStyle='#ffffff';c.lineWidth=1.5;c.stroke();c.fillStyle='#ffffff';c.font='bold 12px sans-serif';c.textAlign='center';c.fillText(String(g.plants.length),g.x,g.y+4);}
+        else {var p=g.plants[0];c.beginPath();c.arc(g.x,g.y,5,0,Math.PI*2);c.fillStyle=p.done?'#2d854e':'#ffffff';c.fill();c.strokeStyle='#173423';c.lineWidth=2;c.stroke();c.beginPath();c.arc(g.x,g.y,7,0,Math.PI*2);c.strokeStyle='#ffffff';c.lineWidth=2;c.stroke();}
+      });
+      var loc=root.currentFix, target=null;
+      if(root.chosenPlant) target=point(root.chosenPlant.lat,root.chosenPlant.lon);
+      else if(loc && geometry) { var edge=FieldLogic.distanceToDivision(feature,loc.lat,loc.lon); target=point(edge.lat,edge.lon); }
+      if(loc) { var worker=point(loc.lat,loc.lon); var info=root.positionSource && root.positionSource.positionInformation, unitsPerPixel=Number(ms.mapUnitsPerPixel), crs=ms.destinationCrs, authid=crs && typeof crs.authid==='function' ? crs.authid() : crs && crs.authid ? crs.authid : crs, geographic=String(authid).indexOf('4326')>=0, acc=info && info.haccValid && unitsPerPixel>0 ? Number(info.hacc)/(unitsPerPixel*(geographic?111320:1)) : 0;
+        if(acc>6){c.beginPath();c.arc(worker.x,worker.y,acc,0,Math.PI*2);c.fillStyle='rgba(35,105,170,0.10)';c.fill();}
+        var insideTarget=root.chosenPlant ? Number(root.chosenPlant.distance_m||0)<=Number(root.chosenPlant.radius_m||0) : !!(geometry && FieldLogic.distanceToDivision(feature,loc.lat,loc.lon).d<=0);
+        if(target && target.x>-100 && labelText && Math.hypot(target.x-worker.x,target.y-worker.y)>=90 && !insideTarget) { c.beginPath(); c.setLineDash([7,6]); c.moveTo(worker.x,worker.y); c.lineTo(target.x,target.y); c.strokeStyle='#ffffff'; c.lineWidth=5; c.stroke(); c.strokeStyle='#1769aa'; c.lineWidth=2.5; c.stroke(); c.setLineDash([]); labelWidth=Math.min(230,c.measureText(labelText).width+20); var ratio=Math.min(0.82,Math.max(0.5,(32+labelWidth/2)/Math.max(1,Math.hypot(target.x-worker.x,target.y-worker.y)))); labelPoint=Qt.point(worker.x+(target.x-worker.x)*ratio,worker.y+(target.y-worker.y)*ratio); }
+        c.beginPath(); c.arc(worker.x,worker.y,6,0,Math.PI*2); c.fillStyle='#1769aa'; c.fill(); c.strokeStyle='white'; c.lineWidth=2; c.stroke();
+        if(labelPoint){c.beginPath();c.arc(labelPoint.x-labelWidth/2+13,labelPoint.y,13,Math.PI/2,Math.PI*1.5);c.arc(labelPoint.x+labelWidth/2-13,labelPoint.y,13,-Math.PI/2,Math.PI/2);c.closePath();c.fillStyle='#14221b';c.fill();c.fillStyle='white';c.font='bold 12px sans-serif';c.textAlign='center';c.fillText(labelText,labelPoint.x,labelPoint.y+4);}
+      }
+      if(root.chosenPlant){var selectedPoint=point(root.chosenPlant.lat,root.chosenPlant.lon);c.beginPath();c.arc(selectedPoint.x,selectedPoint.y,10,0,Math.PI*2);c.strokeStyle='#35a85a';c.lineWidth=2;c.stroke();}
+    }
+    Connections { target: root.mapSettings; ignoreUnknownSignals: true; function onExtentChanged(){root.rebuildMarkerClusters();guidanceCanvas.requestPaint()} }
+    Connections { target: root; function onCurrentFixChanged(){guidanceCanvas.requestPaint()} function onChosenPlantChanged(){guidanceCanvas.requestPaint()} function onMapPlantsChanged(){guidanceCanvas.requestPaint()} }
+    TapHandler {
+      onTapped: function(eventPoint) {
+        var best = null, bestDistance = 22;
+        for (var i = 0; i < root.markerClusters.length; i++) {
+          var group = root.markerClusters[i], d = Math.hypot(group.x - eventPoint.position.x, group.y - eventPoint.position.y);
+          if (d <= bestDistance) { best = group; bestDistance = d; }
+        }
+        if (!best) return;
+        if (best.plants.length === 1) root.markerTapped(best.plants[0]);
+        else { root.clusterChoice = best.plants; treeChooser.open(); }
+      }
+    }
+  }
+  function rebuildMarkerClusters() {
+    var groups=[], plants=root.mapPlants||[];
+    function point(lat,lon) { if(!root.mapSettings)return Qt.point(-1000,-1000); var p=GeometryUtils.reprojectPoint(GeometryUtils.point(Number(lon),Number(lat)),CoordinateReferenceSystemUtils.wgs84Crs(),root.mapSettings.destinationCrs); return root.mapSettings.coordinateToScreen(p); }
+    plants.forEach(function(p){var q=point(p.lat,p.lon),g=null;if(root.chosenPlant&&String(root.chosenPlant.id)===String(p.id)){groups.push({x:q.x,y:q.y,plants:[p],selected:true});return;}for(var i=0;i<groups.length;i++)if(!groups[i].selected&&Math.hypot(groups[i].x-q.x,groups[i].y-q.y)<28){g=groups[i];break;}if(!g){g={x:q.x,y:q.y,plants:[]};groups.push(g);}var n=g.plants.length;g.x=(g.x*n+q.x)/(n+1);g.y=(g.y*n+q.y)/(n+1);g.plants.push(p);});
+    root.markerClusters=groups;
+  }
+  onMapPlantsChanged: rebuildMarkerClusters()
+  onMapSettingsChanged: rebuildMarkerClusters()
+  Dialog { id: treeChooser; title:'Which tree?'; modal:true; standardButtons:Dialog.Cancel; width:Math.min(root.width-32,340)
+    contentItem: ListView { implicitHeight:Math.min(contentHeight,320); model:root.clusterChoice; delegate:Button { required property var modelData; width:treeChooser.width-40;height:48;text:String(modelData.id);onClicked:{treeChooser.close();root.markerTapped(modelData)} } }
+  }
   Column {
     id: mapTopControls
+    z: 2
     anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.leftMargin: 20; anchors.rightMargin: 20; anchors.topMargin: root.safeTop + 16; spacing: 12
     Row { width: parent.width; spacing: 8
       Rectangle { visible: false; width: Math.max(0, parent.width - sync.width - 8); height: sync.height; radius: 24; color: graphite.night; border.color: graphite.nightLine
@@ -89,9 +168,18 @@ Item {
         }
         MouseArea { anchors.fill: parent; enabled: root.statusText === 'Allow location to continue'; onClicked: root.retryPositioningRequested() }
       }
+      Item { id: positionTouchTarget; width: Math.min(230, Math.max(130, parent.width - sync.width - 8)); height: sync.height
+        Rectangle { id: positionPill; objectName: 'positionPill'; anchors.centerIn: parent; width: parent.width; height: 36; radius: 18; color: graphite.night; border.color: graphite.nightLine
+          Row { anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 10; spacing: 7
+            Text { text: (root.positionRows.length ? root.positionRows[0].value : '-') + ' · ' + root.accuracyText; color: graphite.nightInk; font.pixelSize: 11; font.bold: true; elide: Text.ElideRight; width: parent.width - 42; anchors.verticalCenter: parent.verticalCenter }
+            Image { source: root.positionCollapsed ? 'icons/ic_chevron_down.svg' : 'icons/ic_chevron_up.svg'; width: 18; height: 18; sourceSize.width: 36; sourceSize.height: 36; anchors.verticalCenter: parent.verticalCenter }
+          }
+        }
+        MouseArea { anchors.fill: parent; onClicked: { root.positionCollapsed = !root.positionCollapsed; settings.setValue('agritwin/position_collapsed',root.positionCollapsed); } }
+      }
       SyncChip { id: sync; graphite: root.graphite; waiting: root.queueLength; onClicked: root.syncRequested() }
     }
-    Rectangle { visible: false; width: Math.min(parent.width - root.metrics.touch - root.metrics.cardGap, 290); implicitHeight: positionContent.implicitHeight + 22; radius: 18; color: "#e91b1f22"; border.color: "#514a43"; clip: true
+    Rectangle { visible: !root.positionCollapsed; width: Math.min(parent.width - root.metrics.touch - root.metrics.cardGap, 290); implicitHeight: positionContent.implicitHeight + 22; radius: 18; color: "#e91b1f22"; border.color: "#514a43"; clip: true
       Column { id: positionContent; anchors.fill: parent; anchors.margins: 11; spacing: 8
         Row { width: parent.width
           Text { visible: !root.positionCollapsed; text: "POSITION"; color: graphite.nightInk; font.pixelSize: 10; font.bold: true; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
@@ -110,34 +198,56 @@ Item {
       }
     }
   }
-  Rectangle { id: bottomPanel; anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: mapNav.top; anchors.bottomMargin: 12; anchors.leftMargin: 20; anchors.rightMargin: 20; height: bottomCard.implicitHeight + 34; radius: 28; color: graphite.night2; border.color: graphite.nightLine
+  Rectangle { id: bottomPanel; z: 2; anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: mapNav.top; anchors.bottomMargin: 12; anchors.leftMargin: 20; anchors.rightMargin: 20; height: bottomCard.implicitHeight + 34; radius: 28; color: graphite.night2; border.color: graphite.nightLine
     Column { id: bottomCard; anchors.fill: parent; anchors.margins: 17; spacing: 8
       Text { text: root.guide.headline; color: graphite.nightInk; font.pixelSize: 22; font.bold: true; wrapMode: Text.Wrap; width: parent.width }
       Text { visible: String(root.guide.line || '').length > 0; text: root.guide.line; color: graphite.nightMuted; font.pixelSize: 15; wrapMode: Text.Wrap; width: parent.width }
-      Button { visible: String(root.guide.primary || '').length > 0; width: parent.width; height: 52; text: root.guide.primary
-        background: Rectangle { radius: 26; color: graphite.leaf }
-        contentItem: Text { text: parent.text; color: graphite.night; font.pixelSize: 15; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-        onClicked: {
-          if (root.guide.primary === 'Directions') root.directionsRequested();
-          else if (root.guide.primary.indexOf('tree') >= 0 || root.guide.primary === 'Choose a form') { root.plantPickerRequested(); if (root.guide.primary === 'Choose a form') root.pickerOpen = true; }
-          else if (root.guide.primary === 'Save') root.formRequested(root.chosenPlant, '', root.formLayers.length ? root.formLayers[0].id : '');
-          else if (root.guide.primary === 'Yes, finish') finishConfirm.open();
+      Text { visible: !!root.guide.gpsWarning; text: 'GPS is ±' + Math.round(Number(root.guide.gpsAccuracy)) + ' m. Wait for a better position if you can.'; color: graphite.amber; font.pixelSize: 11; wrapMode: Text.Wrap; width: parent.width }
+      Item { visible: String(root.guide.line || '').length > 0 && (String(root.guide.primary || '').length > 0 || String(root.guide.secondary || '').length > 0 || !!root.guide.tertiaryAction || root.guide.state === 10 || root.guide.state === 13); width: 1; height: 8 }
+      Item { id: formListViewport; width: parent.width; height: fieldFormList.height; visible: root.formsShown
+      ListView { id: fieldFormList; objectName: 'fieldFormList'; visible: root.formsShown; width: parent.width; height: Math.min(contentHeight, root.formListMaxHeight); clip: true; spacing: 8; model: root.formLayers
+        delegate: Button { required property var modelData; objectName: 'fieldFormButton'; width: ListView.view.width; height: 52; text: modelData.name
+          background: Rectangle { radius: 26; color: graphite.night; border.width: 1; border.color: graphite.nightLine }
+          padding: 0
+          topInset: 0
+          bottomInset: 0
+          contentItem: Item {
+            Text { anchors.left: parent.left; anchors.right: formChevron.left; anchors.leftMargin: 20; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; text: modelData.name; color: graphite.nightInk; font.pixelSize: 15; font.bold: true; elide: Text.ElideRight }
+            Image { id: formChevron; anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; source: 'icons/ic_chevron_right_white_24dp.svg'; sourceSize.width: 60; sourceSize.height: 60 }
+          }
+          onClicked: root.actionRequested('openForm:' + modelData.id, modelData.id)
         }
       }
-      Button { objectName: 'finishDivisionButton'; visible: String(root.guide.secondary || '').length > 0; text: root.guide.secondary; height: 44; flat: true; width: parent.width
+      Rectangle { objectName: 'formListFade'; visible: fieldFormList.visible && fieldFormList.contentHeight > fieldFormList.height + 1; x: 0; y: fieldFormList.height - 24; width: fieldFormList.width; height: 24; z: 2; gradient: Gradient { GradientStop { position: 0; color: Qt.rgba(graphite.night2.r, graphite.night2.g, graphite.night2.b, 0) } GradientStop { position: 1; color: graphite.night2 } } }
+      }
+      Button { objectName: 'primaryGuideButton'; visible: String(root.guide.primary || '').length > 0; width: parent.width; height: 52; text: root.guide.primary
+        enabled: Number(root.guide.state) !== 16 || (!root.guide.finishing && !root.guide.finishBlocked)
+        background: Rectangle { radius: 26; color: graphite.leaf }
+        contentItem: Text { text: parent.text; color: graphite.night; font.pixelSize: 15; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+        onClicked: root.actionRequested(String(root.guide.primaryAction || ''), '')
+      }
+      Row { visible: String(root.guide.secondary || '').length > 0 || !!root.guide.tertiaryAction; width: parent.width; spacing: 8
+      Button { objectName: 'finishDivisionButton'; visible: String(root.guide.secondary || '').length > 0; text: root.guide.secondary; height: 44; flat: true; width: root.guide.tertiaryAction ? (parent.width - 8) / 2 : parent.width
         contentItem: Text { text: parent.text; color: graphite.leaf; font.pixelSize: 14; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-        onClicked: { if (text === "I'm done" || text === 'Keep working') finishConfirm.open(); else if (text === 'Change tree') { root.pickerOpen = true; } }
+        onClicked: root.actionRequested(String(root.guide.secondaryAction || ''), '')
+      }
+
+      Button { visible: !!root.guide.tertiaryAction; width: (parent.width - 8) / 2; height: 44; flat: true; text: root.guide.tertiary || ''
+        contentItem: Text { text: parent.text; color: graphite.leaf; font.pixelSize: 14; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+        onClicked: root.actionRequested(String(root.guide.tertiaryAction || ''), '')
+      }
       }
       Text { visible: root.fieldMessage.length > 0; text: root.fieldMessage; color: graphite.nightMuted; wrapMode: Text.Wrap; width: parent.width; font.pixelSize: 11 }
     }
   }
+  RoundButton { visible: root.guide.state === 6; z: 3; anchors.right: parent.right; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter; width: 48; height: 48; radius: 24; text: '◎'; onClicked: root.actionRequested('showMe', '') }
   Rectangle { anchors.fill: parent; color: "#80000000"; visible: picker.visible; z: 20; MouseArea { anchors.fill: parent; onClicked: root.pickerOpen = false } }
-  PlantPicker { id: picker; objectName: 'plantPicker'; z: 21; anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: Math.min(parent.height * 0.85, Math.max(350, 300 + root.plants.length * 82)); visible: root.pickerOpen; graphite: root.graphite; plants: root.plants; chosen: root.chosenPlant; gateOpen: root.plantGateOpen; currentFix: root.currentFix; formLayers: root.formLayers; safeTop: root.safeTop; reasonShown: root.pickerReasonShown
+  PlantPicker { id: picker; objectName: 'plantPicker'; z: 21; anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: 20; anchors.rightMargin: 20; anchors.bottom: parent.bottom; anchors.bottomMargin: root.safeBottom + 20; height: Math.min(parent.height * 0.8, picker.desiredHeight); visible: root.pickerOpen; graphite: root.graphite; plants: root.plants; chosen: root.chosenPlant; gateOpen: root.plantGateOpen; currentFix: root.currentFix; formLayers: root.formLayers; safeTop: root.safeTop; safeBottom: root.safeBottom; reasonShown: root.pickerReasonShown
     onClosed: root.pickerOpen = false
-    onPlantSelected: plant => root.plantSelected(plant)
-    onRecordRequested: (plant, reason, layerId) => { root.formRequested(plant, reason, layerId); if (reason.length === 0) root.pickerOpen = false }
+    onPlantSelected: plant => { root.plantSelected(plant); root.pickerOpen = false; }
+    onRecordRequested: (plant, reason, layerId) => { root.formRequested(plant, reason, layerId); root.pickerOpen = false }
   }
-  BottomNav { id: mapNav; z: 15; anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: root.safeBottom + root.metrics.cardGap; width: parent.width; graphite: root.graphite; current: 'map'; onNavigate: destination => root.navigationRequested(destination) }
+  BottomNav { id: mapNav; z: 15; visible: root.guide.state !== 11; anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: root.safeBottom + root.metrics.cardGap; width: parent.width; graphite: root.graphite; current: 'map'; onNavigate: destination => root.navigationRequested(destination) }
   SentBackScreen { id: sentBack; anchors.fill: parent; visible: false; graphite: root.graphite; records: root.returnedRecords; message: root.sentBackMessage; safeTop: root.safeTop; safeBottom: root.safeBottom
     onRecordSelected: record => { sentBack.visible = false; root.returnedRecordSelected(record); }
     onRefreshRequested: root.sentBackRefreshRequested()

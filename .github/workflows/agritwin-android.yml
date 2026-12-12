@@ -79,6 +79,7 @@ jobs:
           python3 -m pip install --quiet PySide6-Essentials
           QT_QPA_PLATFORM=offscreen python3 agritwin/tests/check_plugin_loads.py
           QT_QPA_PLATFORM=offscreen python3 agritwin/tests/check_layout.py
+          QT_QPA_PLATFORM=offscreen python3 agritwin/tests/check_field_walk.py
 
       - name: Reclaim disk space
         run: |

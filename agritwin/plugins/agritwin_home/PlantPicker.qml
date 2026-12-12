@@ -11,77 +11,119 @@ Item {
   property var currentFix: null
   property var formLayers: []
   property double safeTop: 0
-  property string selectedFormLayerId: root.formLayers.length ? String(root.formLayers[0].id || "") : ""
+  property double safeBottom: 0
   property bool gateOpen: false
-  property string outsideReason: ''
   property bool reasonShown: false
-  property string trackedChosenId: ""
-  onChosenChanged: { var id = root.chosen ? String(root.chosen.id) : ""; if (id !== root.trackedChosenId) { root.reasonShown = !!(root.chosen && Number(root.chosen.distance_m) > Number(root.chosen.radius_m)); if (reason) reason.text = ""; root.trackedChosenId = id; } }
+  property int radarSize: 160
+  property real desiredHeight: reasonShown && chosen ? 250 : 300 + Math.min(plants.length * 60, 360)
+  readonly property bool outsideReasonMode: reasonShown && !!chosen
   signal plantSelected(var plant)
   signal recordAnyway(string reason)
   signal recordRequested(var plant, string reason, string layerId)
   signal closed()
-  Rectangle { anchors.fill: parent; color: graphite.paper; radius: 28; clip: true }
-  Flickable { objectName: 'plantPickerSheet'
-    anchors.fill: parent; contentWidth: width; contentHeight: sheetContent.implicitHeight + 36; clip: true; boundsBehavior: Flickable.StopAtBounds
-    Column { id: sheetContent; width: parent.width - 36; x: 18; topPadding: 18; bottomPadding: 18; spacing: 8
-    Rectangle { width: 38; height: 4; radius: 2; color: graphite.line; anchors.horizontalCenter: parent.horizontalCenter }
-    Row { width: parent.width
-      Column { width: parent.width - 54
-        Text { text: 'Pick a plant'; color: graphite.ink; font.pixelSize: 23; font.bold: true }
-        Text { text: root.plants.length ? 'Nearby plants' : 'No mapped plants nearby. You can still review your location.'; color: graphite.muted; font.pixelSize: 13; wrapMode: Text.Wrap; width: parent.width }
-      }
-      ToolButton { width: 48; height: 48; icon.source: 'icons/ic_close_white_24dp_dark.svg'; icon.color: graphite.ink; icon.width: 24; icon.height: 24; onClicked: root.closed() }
-    }
-    Item { width: Math.min(parent.width, 180); height: root.plants.length ? 140 : 180; anchors.horizontalCenter: parent.horizontalCenter
-      Canvas { anchors.fill: parent
-        onPaint: {
-          var c = getContext('2d'), cx = width / 2, cy = height / 2, scale = Math.min(width, height) / 2 - 14;
-          c.clearRect(0, 0, width, height); c.strokeStyle = '#dfe3de'; c.lineWidth = 1;
-          [2,5,10].forEach(function(m) { c.beginPath(); c.arc(cx,cy,scale*m/10,0,Math.PI*2); c.stroke(); });
-          c.fillStyle = '#267b43'; c.beginPath(); c.arc(cx,cy,6,0,Math.PI*2); c.fill();
-          (root.plants || []).forEach(function(p) { var bearing = p.bearing !== undefined ? p.bearing : 0; var q = FieldLogic.radarPlacement(p.distance_m, bearing, 10, Math.min(width,height), 14); var x = cx + (q.x - Math.min(width,height)/2), y = cy + (q.y - Math.min(width,height)/2), inRange = p.distance_m <= p.radius_m, selected = p.id === (root.chosen && root.chosen.id); c.beginPath(); c.arc(x,y,6,0,Math.PI*2); c.fillStyle = inRange ? '#267b43' : '#ffffff'; c.fill(); c.strokeStyle = selected ? '#78d894' : inRange ? '#267b43' : '#dfa34d'; c.lineWidth = selected ? 3 : 2; c.stroke(); });
+
+  function shortPlantName(id) {
+    var name = String(id || 'Tree');
+    return name.replace(/^[^-]+-/, '');
+  }
+  function selectPlant(plant) {
+    if (!plant || plant.done) return;
+    root.plantSelected(plant);
+    root.closed();
+  }
+
+  Rectangle { anchors.fill: parent; color: graphite.night2; radius: 28; border.color: graphite.nightLine; clip: true }
+  Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 28; color: graphite.night2 }
+  Flickable {
+    id: sheet; objectName: 'plantPickerSheet'
+    anchors.fill: parent; contentWidth: width; contentHeight: sheetBody.implicitHeight + 40; clip: true; boundsBehavior: Flickable.StopAtBounds
+    Column {
+      id: sheetBody; x: 20; width: parent.width - 40; topPadding: 20; bottomPadding: 20; spacing: 12
+      Row {
+        width: parent.width; height: 48; spacing: 8
+        Column {
+          width: parent.width - closeButton.width - 8; anchors.verticalCenter: parent.verticalCenter; spacing: 2
+          Text { text: root.outsideReasonMode ? 'Can’t reach this tree?' : 'Choose a tree'; color: graphite.nightInk; font.pixelSize: 22; font.bold: true; width: parent.width; elide: Text.ElideRight }
+          Text { text: root.outsideReasonMode ? root.shortPlantName(root.chosen.id) : 'Nearest to you'; color: graphite.nightMuted; font.pixelSize: 13; width: parent.width; elide: Text.ElideRight }
+        }
+        ToolButton {
+          id: closeButton; objectName: 'plantPickerClose'; width: 48; height: 48
+          icon.source: 'icons/ic_close_white_24dp_dark.svg'; icon.color: graphite.nightInk; icon.width: 24; icon.height: 24
+          onClicked: root.closed()
         }
       }
-      Text { x: parent.width / 2 + 20; y: parent.height / 2 - 24; text: '2 m'; color: graphite.muted; font.pixelSize: 9 }
-      Text { x: parent.width / 2 + 48; y: parent.height / 2 - 42; text: '5 m'; color: graphite.muted; font.pixelSize: 9 }
-      Text { x: parent.width / 2 + 74; y: parent.height / 2 - 69; text: '10 m'; color: graphite.muted; font.pixelSize: 9 }
-      Repeater { model: root.plants
-        delegate: MouseArea { required property var modelData; width: 28; height: 28
-          x: { var q=FieldLogic.radarPlacement(modelData.distance_m,modelData.bearing || 0,10,Math.min(parent.width,parent.height),14); return parent.width/2 + q.x - Math.min(parent.width,parent.height)/2 - 14 }
-          y: { var q=FieldLogic.radarPlacement(modelData.distance_m,modelData.bearing || 0,10,Math.min(parent.width,parent.height),14); return parent.height/2 + q.y - Math.min(parent.width,parent.height)/2 - 14 }
-          onClicked: root.plantSelected(modelData)
-        }
-      }
-    }
-    ListView { id: list; width: parent.width; height: Math.max(90, Math.min(210, root.height - 450)); clip: true; spacing: 7; model: root.plants
-      delegate: Button { required property var modelData; width: list.width; implicitHeight: plantRowContent.implicitHeight + 18; padding: 9
-        background: Rectangle { radius: 17; color: root.chosen && root.chosen.id === modelData.id ? graphite.leafSoft : graphite.ivory; border.color: root.chosen && root.chosen.id === modelData.id ? graphite.leafDeep : graphite.line }
-        contentItem: Item { id: plantRowContent; implicitHeight: plantDetails.implicitHeight
-          Image { id: plantBearing; x: 0; width: 18; height: 18; source: 'icons/ic_compass_arrow_24dp_dark.svg'; rotation: modelData.bearing || 0; sourceSize.width: 20 * Screen.devicePixelRatio; sourceSize.height: 20 * Screen.devicePixelRatio; anchors.verticalCenter: parent.verticalCenter }
-          Column { id: plantDetails; anchors.left: plantBearing.right; anchors.leftMargin: root.metrics.cardGap; anchors.right: plantDistance.left; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 2
-            Text { text: modelData.id; color: graphite.ink; font.pixelSize: 15; font.bold: true; width: parent.width; elide: Text.ElideRight }
-            Text { text: modelData.distance_m <= modelData.radius_m ? '● In range' : '○ Outside range'; color: modelData.distance_m <= modelData.radius_m ? graphite.leafDeep : graphite.amber; font.pixelSize: 11 }
-            Text { visible: !!modelData.last_checked; text: 'Last checked ' + modelData.last_checked; color: graphite.muted; font.pixelSize: 9 }
+      Item {
+        visible: !root.outsideReasonMode
+        width: Math.min(parent.width, root.radarSize); height: width; anchors.horizontalCenter: parent.horizontalCenter
+        Canvas {
+          id: radarCanvas; objectName: 'plantPickerRadar'; width: parent.width; height: parent.height
+          onPaint: {
+            var c = getContext('2d'), size = Math.min(width, height), cx = size / 2, cy = size / 2, radius = size / 2 - 14;
+            c.clearRect(0, 0, width, height); c.strokeStyle = '#59635c'; c.lineWidth = 1;
+            [0.2, 0.5, 1].forEach(function (ratio) { c.beginPath(); c.arc(cx, cy, radius * ratio, 0, Math.PI * 2); c.stroke(); });
+            (root.plants || []).forEach(function (plant) {
+              var bearing = Number(plant.bearing) || 0, p = FieldLogic.radarPlacement(plant.distance_m, bearing, 10, size, 14);
+              var selected = root.chosen && String(plant.id) === String(root.chosen.id), done = !!plant.done;
+              c.beginPath(); c.arc(p.x, p.y, selected ? 7 : 5, 0, Math.PI * 2);
+              c.fillStyle = done ? '#718078' : Number(plant.distance_m) <= Number(plant.radius_m) ? '#78d894' : '#ffffff'; c.fill();
+              c.strokeStyle = selected ? '#78d894' : '#173423'; c.lineWidth = selected ? 3 : 1.5; c.stroke();
+            });
           }
-          Text { id: plantDistance; text: Math.round(modelData.distance_m) + ' m'; color: graphite.ink; font.pixelSize: 18; font.bold: true; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: 55; elide: Text.ElideRight }
+          Connections { target: root; function onPlantsChanged() { radarCanvas.requestPaint(); } function onChosenChanged() { radarCanvas.requestPaint(); } function onRadarSizeChanged() { radarCanvas.requestPaint(); } }
+          onWidthChanged: requestPaint()
+          onHeightChanged: requestPaint()
         }
-        onClicked: root.plantSelected(modelData)
+        Repeater {
+          model: root.plants
+          delegate: MouseArea {
+            required property var modelData
+            width: 44; height: 44
+            property var placement: FieldLogic.radarPlacement(modelData.distance_m, modelData.bearing || 0, 10, root.radarSize, 14)
+            x: parent.width / 2 + placement.x - root.radarSize / 2 - width / 2
+            y: parent.height / 2 + placement.y - root.radarSize / 2 - height / 2
+            enabled: !modelData.done
+            onClicked: root.selectPlant(modelData)
+          }
+        }
       }
-    }
-    ComboBox { visible: root.formLayers.length > 1; width: parent.width; height: 48; model: root.formLayers; textRole: 'name'; currentIndex: 0; onActivated: index => root.selectedFormLayerId = String(root.formLayers[index].id) }
-    Row { width: parent.width; spacing: 4
-      Button { text: 'Record anyway'; flat: true; width: parent.width; height: 48; visible: !!root.chosen && !root.gateOpen
-        contentItem: Text { text: parent.text; color: graphite.leafDeep; font.pixelSize: 13; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-        onClicked: root.reasonShown = true
+      ListView {
+        id: treeList; objectName: 'plantPickerTreeList'; width: parent.width
+        visible: !root.outsideReasonMode
+        height: Math.min(contentHeight, Math.max(60, Math.min(360, root.height - 250)))
+        clip: true; spacing: 6; model: root.plants
+        delegate: Button {
+          required property var modelData
+          objectName: 'plantPickerTreeRow'
+          width: treeList.width; height: 60; enabled: !modelData.done; padding: 0
+          background: Rectangle { radius: 18; color: modelData.done ? graphite.night3 : graphite.night; border.color: root.chosen && String(root.chosen.id) === String(modelData.id) ? graphite.leaf : graphite.nightLine }
+          contentItem: Item {
+            Image { id: bearingArrow; anchors.left: parent.left; anchors.leftMargin: 14; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; source: 'icons/ic_compass_arrow_24dp.svg'; rotation: Number(modelData.bearing) || 0; sourceSize.width: 40; sourceSize.height: 40 }
+            Column {
+              anchors.left: bearingArrow.right; anchors.leftMargin: 10; anchors.right: rowDistance.left; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 3
+              Text { text: root.shortPlantName(modelData.id); color: graphite.nightInk; font.pixelSize: 14; font.bold: true; width: parent.width; elide: Text.ElideRight }
+              Text { text: modelData.done ? '✓  Recorded' : Number(modelData.distance_m) <= Number(modelData.radius_m) ? '●  You can record here' : '●  Walk closer'; color: modelData.done ? graphite.nightMuted : Number(modelData.distance_m) <= Number(modelData.radius_m) ? graphite.leaf : graphite.amber; font.pixelSize: 11; width: parent.width; elide: Text.ElideRight }
+            }
+            Text { id: rowDistance; anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; width: 58; horizontalAlignment: Text.AlignRight; text: Number(modelData.distance_m) < 10 ? Number(modelData.distance_m).toFixed(1) + ' m' : Math.round(Number(modelData.distance_m)) + ' m'; color: graphite.nightInk; font.pixelSize: 14; font.bold: true; elide: Text.ElideRight }
+          }
+          onClicked: root.selectPlant(modelData)
+        }
       }
-    }
-    TextField { id: reason; objectName: 'outsideReasonField'; visible: !!root.chosen && !root.gateOpen && root.reasonShown; width: parent.width; height: 48; leftPadding: 14; placeholderText: 'Reason (at least 3 characters)'; color: graphite.ink; background: Rectangle { radius: 14; color: graphite.ivory; border.color: graphite.line } }
-    Button { width: parent.width; height: 50; text: root.chosen ? 'Record ' + root.chosen.id : 'Select a plant'; enabled: !!root.chosen && (root.gateOpen || reason.text.trim().length >= 3)
-      background: Rectangle { radius: 25; color: parent.enabled ? graphite.leaf : '#b9c6ba' }
-      contentItem: Text { text: parent.text; color: graphite.ink; font.pixelSize: 15; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-      onClicked: { var reasonValue = root.reasonShown ? reason.text.trim() : ''; root.recordRequested(root.chosen, reasonValue, root.selectedFormLayerId || (root.formLayers.length ? String(root.formLayers[0].id) : '')); if (reasonValue) { reason.text = ''; root.reasonShown = false; } }
-    }
+      Column {
+        visible: root.outsideReasonMode; width: parent.width; spacing: 10
+        Text { text: 'Tell us why you cannot reach it'; color: graphite.nightMuted; font.pixelSize: 13; wrapMode: Text.Wrap; width: parent.width }
+        TextField {
+          id: reason; objectName: 'outsideReasonField'; width: parent.width; height: 48; leftPadding: 14
+          placeholderText: 'Reason (at least 3 characters)'; color: graphite.nightInk
+          background: Rectangle { radius: 14; color: graphite.night; border.color: graphite.nightLine }
+          onActiveFocusChanged: if (activeFocus) Qt.callLater(function () { sheet.contentY = Math.max(0, sheet.contentHeight - sheet.height); })
+        }
+        Button {
+          objectName: 'outsideReasonContinue'; width: parent.width; height: 48; text: 'Continue'; enabled: reason.text.trim().length >= 3
+          background: Rectangle { radius: 24; color: parent.enabled ? graphite.leaf : graphite.night3 }
+          contentItem: Text { text: parent.text; color: parent.enabled ? graphite.night : graphite.nightMuted; font.pixelSize: 14; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+          onClicked: { root.recordAnyway(reason.text.trim()); root.recordRequested(root.chosen, reason.text.trim(), ''); root.closed(); }
+        }
+      }
     }
   }
 }

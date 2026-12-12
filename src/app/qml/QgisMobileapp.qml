@@ -1071,7 +1071,7 @@ ApplicationWindow {
 
               // When it's released, it will normally cause a release event to close the attribute form.
               // We get around this by temporarily switching the closePolicy.
-              overlayFeatureFormDrawer.closePolicy = Popup.CloseOnEscape;
+              overlayFeatureFormDrawer.closePolicy = mainWindow.agritwinBuildEnabled && overlayFeatureFormDrawer.state === "Add" ? Popup.NoAutoClose : Popup.CloseOnEscape;
               digitizingToolbar.confirm();
               return;
             }
@@ -1103,7 +1103,7 @@ ApplicationWindow {
         if (type === "stylus") {
           // The user has released the long press. We can re-enable the default close behavior for the feature form.
           // The next press will be intentional to close the form.
-          overlayFeatureFormDrawer.closePolicy = Popup.CloseOnEscape | Popup.CloseOnPressOutside;
+          overlayFeatureFormDrawer.closePolicy = mainWindow.agritwinBuildEnabled && overlayFeatureFormDrawer.state === "Add" ? Popup.NoAutoClose : Popup.CloseOnEscape | Popup.CloseOnPressOutside;
         }
       }
 
@@ -1375,7 +1375,7 @@ ApplicationWindow {
     /* Location marker reflecting the current GNSS position */
     QfLocationMarker {
       id: locationMarker
-      visible: positionSource.active && positionSource.positionInformation && positionSource.positionInformation.latitudeValid && (!mainWindow.agritwinMapMode || (screenLocation.y > mainWindow.agritwinHomePlugin.mapUiFreeTop + 24 && screenLocation.y < mainWindow.agritwinHomePlugin.mapUiFreeBottom - 24 && !(screenLocation.y < mainWindow.sceneTopMargin + 250 && screenLocation.x > mainWindow.width - mainWindow.sceneRightMargin - mainWindow.agritwinHomePlugin.metrics.screenMargin - mainWindow.agritwinHomePlugin.metrics.touch - 24)))
+      visible: !mainWindow.agritwinMapMode && positionSource.active && positionSource.positionInformation && positionSource.positionInformation.latitudeValid
 
       mapSettings: mapCanvas.mapSettings
 

@@ -53,7 +53,7 @@ QfEditorWidgetBase {
     verticalAlignment: Text.AlignVCenter
     color: (!isEditable && isEditing) || isNull || isEmpty ? QfTheme.mainTextDisabledColor : QfTheme.mainTextColor
 
-    text: isEmpty ? qsTr("Empty") : isNull ? qsTr('NULL') : checkBox.checked ? checkedLabel : uncheckedLabel
+    text: isEmpty ? qsTr("Empty") : isNull ? (typeof agritwinBuild === "undefined" || !agritwinBuild ? qsTr('NULL') : qsTr('Not answered')) : checkBox.checked ? checkedLabel : uncheckedLabel
   }
 
   QfSwitch {

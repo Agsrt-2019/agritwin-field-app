@@ -24,6 +24,10 @@ Drawer {
   property alias digitizingToolbar: overlayFeatureForm.digitizingToolbar
   property alias codeReader: overlayFeatureForm.codeReader
   property bool isAdding: false
+  // Only the AgriTwin plugin sets these; standard QField forms keep their native header.
+  property bool agritwinBuildEnabled: false
+  property string agritwinFormTitle: ""
+  property string agritwinTreeName: ""
 
   signal requestJumpToPoint(var center, real scale, bool handleMargins)
 
@@ -80,14 +84,22 @@ Drawer {
 
   onClosed: {
     if (!digitizingToolbar.geometryRequested) {
-      if (!overlayFeatureForm.isSaved) {
-        overlayFeatureForm.confirm();
+      if (agritwinBuildEnabled && overlayFeatureForm.state === "Add" && !overlayFeatureForm.isSaved) {
+        Qt.callLater(function () {
+          overlayFeatureFormDrawer.open();
+          overlayFeatureForm.forceActiveFocus();
+          overlayFeatureForm.requestCancel();
+        });
       } else {
-        overlayFeatureForm.isSaved = false; //reset
+        if (!overlayFeatureForm.isSaved) {
+          overlayFeatureForm.confirm();
+        } else {
+          overlayFeatureForm.isSaved = false; //reset
+        }
+        digitizingRubberband.model.reset();
+        featureModel.resetFeature();
+        isAdding = false;
       }
-      digitizingRubberband.model.reset();
-      featureModel.resetFeature();
-      isAdding = false;
     }
   }
 
@@ -114,6 +126,9 @@ Drawer {
     isDraggable: true
 
     property bool isSaved: false
+    agritwinBuildEnabled: overlayFeatureFormDrawer.agritwinBuildEnabled
+    agritwinFormTitle: overlayFeatureFormDrawer.agritwinFormTitle
+    agritwinTreeName: overlayFeatureFormDrawer.agritwinTreeName
 
     model: QfAttributeFormModel {
       id: attributeFormModel
@@ -179,7 +194,8 @@ Drawer {
           if (fullScreenView) {
             fullScreenView = false;
           } else {
-            overlayFeatureFormDrawer.close();
+            if (agritwinBuildEnabled && overlayFeatureForm.state === "Add") overlayFeatureForm.requestCancel();
+            else overlayFeatureFormDrawer.close();
           }
         } else if (dragHeightAdjustment < -parent.height * 0.2) {
           fullScreenView = true;
@@ -189,7 +205,8 @@ Drawer {
           if (fullScreenView) {
             fullScreenView = false;
           } else {
-            overlayFeatureFormDrawer.close();
+            if (agritwinBuildEnabled && overlayFeatureForm.state === "Add") overlayFeatureForm.requestCancel();
+            else overlayFeatureFormDrawer.close();
           }
         } else if (dragWidthAdjustment < -parent.width * 0.2) {
           fullScreenView = true;
@@ -205,12 +222,21 @@ Drawer {
           Qt.inputMethod.hide();
           return;
         }
-        if (overlayFeatureForm.model.constraintsHardValid || qfieldSettings.autoSave) {
+        if (!(agritwinBuildEnabled && overlayFeatureForm.state === "Add") && (overlayFeatureForm.model.constraintsHardValid || qfieldSettings.autoSave)) {
           overlayFeatureFormDrawer.close();
         } else {
           overlayFeatureForm.requestCancel();
         }
         event.accepted = true;
+      }
+    }
+  }
+
+  Connections {
+    target: overlayFeatureForm
+    function onConfirmed() {
+      if (agritwinBuildEnabled && overlayFeatureForm.state === "Add" && overlayFeatureFormDrawer.position > 0) {
+        overlayFeatureForm.isSaved = true;
       }
     }
   }

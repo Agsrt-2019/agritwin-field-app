@@ -1,5 +1,19 @@
 .pragma library
 
+function openDivisions(divisions) {
+  return (divisions || []).filter(function (f) { return ['submitted', 'approved', 'completed', 'cancelled'].indexOf(String((f.properties || {}).status || '').toLowerCase()) < 0; });
+}
+// The division the worker opened always wins; otherwise the nearest one that still has work.
+function pickDivision(divisions, assignment, current, loc) {
+  var open = openDivisions(divisions);
+  var chosen = assignment ? open.filter(function (f) { return String((f.properties || {}).assignment || '') === String(assignment); })[0] : null;
+  if (chosen) return chosen;
+  if (!open.length) return null;
+  if (!loc) return open.indexOf(current) >= 0 ? current : open[0];
+  var ranked = open.map(function (f) { return { feature: f, d: distanceToDivision(f, loc.lat, loc.lon).d }; }).sort(function (a, b) { return a.d - b.d; });
+  var kept = ranked.filter(function (x) { return x.feature === current; })[0];
+  return kept && kept.d <= ranked[0].d + 1 ? current : ranked[0].feature;
+}
 function scopeFeatureForAssignment(scope, assignment) {
   var divisions = scope && Array.isArray(scope.divisions) ? scope.divisions : [];
   if (assignment) {
@@ -26,13 +40,22 @@ function evaluateReadiness(state, fix, distance, rules) {
   var accuracy = Number(fix.accuracy);
   if (!ready && accuracy <= maxAccuracy && distance >= 0 && distance <= near) return { ready: true, reasonCode: 'ready' };
   if (ready && accuracy <= maxAccuracy * 2 && distance >= 0 && distance > leave) {
-    var count = Number(state && state.leaveFixes || 0) + 1;
-    var since = state && state.leaveSince !== undefined ? Number(state.leaveSince) : Number(fix.time || 0);
-    if (count < 3 || Number(fix.time || 0) - since < 6000) return { ready: true, reasonCode: 'ready', leaveFixes: count, leaveSince: since };
-    return { ready: false, reasonCode: 'left', leaveFixes: count, leaveSince: since };
+    var now = fix.time !== undefined ? Number(fix.time) : Date.now(), count = Number(state.leaveFixes) || 0, since = Number(state.leaveSince) || 0;
+    if (!count) since = now;
+    count++;
+    if (count >= 3 && now - since >= 6000) return { ready: false, reasonCode: 'left', leaveFixes: count, leaveSince: since };
+    return { ready: true, reasonCode: 'leaving', leaveFixes: count, leaveSince: since };
   }
-  if (ready) return { ready: true, reasonCode: accuracy > maxAccuracy ? 'gps_improve' : 'ready' };
+  if (ready) return { ready: true, reasonCode: accuracy > maxAccuracy ? 'gps_improve' : 'ready', leaveFixes: 0, leaveSince: 0 };
   return { ready: false, reasonCode: accuracy > maxAccuracy ? 'gps_improve' : 'walk' };
+}
+
+function selectBestRecentFix(previous, current, nowMs, windowMs) {
+  var window = Number(windowMs) || 10000, now = Number(nowMs) || Date.now();
+  var oldValid = previous && previous.valid && isFinite(Number(previous.accuracy)) && now - Number(previous.time) >= 0 && now - Number(previous.time) <= window;
+  var newValid = current && current.valid && isFinite(Number(current.accuracy));
+  if (oldValid && (!newValid || Number(previous.accuracy) < Number(current.accuracy))) return previous;
+  return newValid ? current : null;
 }
 
 // Match the project plugin's local tangent-plane distance and edge projection.
@@ -70,25 +93,27 @@ function guideState(i) {
   i = i || {};
   var division = String(i.division || 'your division'), tree = String(i.tree || 'tree'), d = Number(i.distance), dir = String(i.direction || ''), acc = Number(i.accuracy), max = Number(i.maxAccuracy || 25);
   var m = d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km';
-  var state, headline, line, primary = '', secondary = '';
-  if (i.finish) { state=16; headline='Finish ' + division + '?'; line=String(i.remaining || 0) + ' trees are not recorded'; primary='Yes, finish'; secondary='Keep working'; }
-  else if (i.gpsLost && i.wasReady) { state=15; headline='GPS signal lost'; line='Your open form is safe. Waiting for signal'; }
+  var state, headline, line, primary = '', secondary = '', tertiary = '';
+  if (i.finish) { state=16; headline='Finish ' + division + '?'; line=i.finishBlocked?'Send saved records before finishing this division.':String(i.remaining || 0) + ' trees are not recorded'; primary=i.finishing?'Finishing…':'Yes, finish'; secondary='Keep working'; }
+  else if (i.gpsLost && i.wasReady && !i.formOpen) { state=15; headline='GPS signal lost'; line='Waiting for signal'; }
   else if (i.left) { state=14; headline='You left ' + division; line='Recording is paused. ' + m + (dir ? ' ' + dir : ''); primary='Directions'; secondary='Show division'; }
   else if (!i.hasWork) { state=1; headline=i.allDone?'All your divisions are done':'No work assigned yet'; line='Your supervisor will assign your next division'; primary='Refresh'; }
   else if (i.newWork) { state=2; headline=(i.sentBack?'Sent back: ':'New work: ') + division; line=i.sentBack?'Your supervisor asked for changes':String(i.due || ''); primary='Start'; secondary='Later'; }
   else if (i.loading) { state=3; headline='Preparing ' + division; line=String(i.download || 'Downloading map'); secondary=i.failed?'Retry':''; }
   else if (i.locationOff) { state=4; headline='Turn on location'; line='AgriTwin needs your location to guide you to your division'; primary='Allow location'; }
   else if (!i.fix) { state=5; headline='Finding your location'; line='Stand in the open for a clear signal'; secondary='Show division'; }
-  else if (!i.arrived && i.almost) { state=7; headline='You are at ' + division; line='Improving GPS: ±' + Math.round(acc) + ' m, needs ±' + Math.round(max) + ' m'; }
-  else if (!i.arrived) { state=6; headline='Go to ' + division; line=m + (dir ? ' ' + dir : '') + '; Recording opens when you arrive'; primary='Directions'; secondary='Show division'; }
-  else if (i.formOpen) { state=11; headline='QField form'; line=''; primary='Save'; }
-  else if (i.recorded) { state=12; headline=tree + ' recorded'; line=i.sent?'Sent':i.offline?'Saved on this phone':'Sending'; primary=i.nextTree?'Next tree: ' + i.nextTree:'Add another form'; secondary='Add another form'; }
-  else if (i.plants && i.chosen && (i.treeNear || i.outsideReason)) { state=10; headline=tree; line='Choose a form'; primary='Choose a form'; secondary='Change tree'; }
-  else if (i.plants && i.chosen) { state=9; headline='Walk to ' + tree; line=m + (dir ? ' ' + dir : ''); secondary='Change tree'; }
-  else if (i.plants) { state=8; headline='Choose a tree'; line=String(i.progress || '') + (i.nearestTree ? ', nearest ' + i.nearestTree : ''); primary='Go to nearest tree'; secondary="I'm done"; }
-  else { state=13; headline='Recording in ' + division; line='Choose a form'; primary='Choose a form'; secondary="I'm done"; }
-  if (i.offline && state >= 6 && state <= 13 && state !== 11 && state !== 12) line += (line ? ' · ' : '') + 'Offline; cached work is ready';
-  return { state:state, headline:headline, line:line, primary:primary, secondary:secondary, canRecord:!!i.arrived && (!i.gpsLost || !!i.formOpen) && (state===8 || state===10 || state===11 || state===12 || state===13 || !!i.formOpen) };
+  else if (!i.arrived && i.almost && d >= 0 && d <= Number(i.nearMeters === undefined ? 50 : i.nearMeters)) { state=7; headline='You are at ' + division; line='±' + Math.round(acc) + ' m now, ±' + Math.round(max) + ' m needed'; }
+  else if (!i.arrived) { state=6; headline='Go to ' + division; line=(i.almost ? 'About ' : '') + m + (dir ? ' ' + dir : '') + '\n' + (i.almost ? 'GPS is weak, ±' + Math.round(acc) + ' m' : 'Recording opens when you arrive'); primary='Directions'; secondary='Show division'; }
+  else if (i.formOpen) { state=11; headline='QField form'; line=''; }
+  else if (i.recorded) { state=12; headline=tree + ' recorded'; line=i.sent?'Sent':i.offline?'Saved on this phone':'Saved. Sending'; primary=i.nextTree?'Next tree: ' + i.nextTree:''; secondary='Add another form'; }
+  else if (i.plants && i.chosen && (i.treeNear || i.outsideReason)) { state=10; headline=tree; line=i.outsideReason?'Outside reason given':'Choose a form'; primary=''; secondary='Change tree'; }
+  else if (i.plants && i.chosen) { state=9; headline='Walk to ' + tree; var td=Number(i.treeDistance); var tm=td<10?td.toFixed(1)+' m':td<1000?Math.round(td)+' m':(td/1000).toFixed(1)+' km'; line=tm + (i.treeDirection ? ' ' + i.treeDirection : '')+'\nForms open when you reach the tree'; primary=''; secondary='Change tree'; tertiary='Can\'t reach it?'; }
+  else if (i.plants) { state=8; headline='Choose a tree'; line=String(i.progress || '') + (i.nearestTree ? (i.nearestTreeNear ? ', you are next to ' + i.nearestTreeName : ', nearest ' + i.nearestTree) : ''); primary='Go to nearest tree'; secondary="I'm done"; }
+  else { state=13; headline='Recording in ' + division; line='Choose a form'; primary=''; secondary="I'm done"; }
+  if (i.offline && state >= 6 && state <= 13 && state !== 11 && state !== 12) line += (line ? '\n' : '') + 'Offline. Your work is saved on this phone.';
+  var ids={ Refresh:'refresh', Start:'start', Later:'later', Retry:'retry', 'Allow location':'allowLocation', 'Show division':'showDivision', 'Show me':'showMe', Directions:'directions', 'Go to nearest tree':'nearestTree', 'Yes, finish':'done', 'Change tree':'changeTree', "Can't reach it?":'cantReach', 'Next tree:':'nextTree', 'Add another form':'anotherForm', 'Keep working':'keepWorking', "I'm done":'finish' };
+  function action(text) { if(text.indexOf('Next tree:')===0)return 'nextTree'; if(text.indexOf('Add another form')===0)return 'anotherForm'; return ids[text] || ''; }
+  return { state:state, headline:headline, line:line, primary:primary, secondary:secondary, tertiary:tertiary, primaryAction:action(primary), secondaryAction:action(secondary), tertiaryAction:action(tertiary), mapAction:state===6?'showMe':'', finishing:!!i.finishing, finishBlocked:!!i.finishBlocked, gpsAccuracy:Number(i.accuracy), gpsWarning:!!i.arrived && Number(i.accuracy)>Number(i.maxAccuracy || 25) && (state===8 || state===9 || state===10 || state===13), canRecord:!!i.arrived && (!i.gpsLost || !!i.formOpen) && (state===8 || state===10 || state===11 || state===12 || state===13 || !!i.formOpen) };
 }
 
 function nearestPlants(plants, lat, lon, limit) {
@@ -193,4 +218,17 @@ function syncStatusText(queueLength, sending, online) {
 function greeting(hour) {
   var h = Number(hour);
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+}
+
+// Corners to give QField's setExtentFromPoints (which adds 80 screen points on every side) so that
+// all points end up inside the free area: left/right margin, below top, above bottom.
+function fitExtent(points, width, height, top, bottom, side) {
+  var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  (points || []).forEach(function (p) { if (isFinite(p.x) && isFinite(p.y)) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); } });
+  if (!isFinite(minX) || !(width > 0) || !(height > 0)) return null;
+  var freeW = Math.max(80, width - side * 2), freeH = Math.max(80, bottom - top);
+  var unit = Math.max((maxX - minX) / freeW, (maxY - minY) / freeH, Math.abs(minX) > 360 || Math.abs(minY) > 90 ? 0.1 : 0.000001);
+  var centerX = (minX + maxX) / 2, centerY = (minY + maxY) / 2 - (height / 2 - (top + bottom) / 2) * unit;
+  var h = height * unit / (1 + 160 / height), w = Math.max(unit, width * unit - 160 * h / height);
+  return { minX: centerX - w / 2, maxX: centerX + w / 2, minY: centerY - h / 2, maxY: centerY + h / 2, unit: unit };
 }

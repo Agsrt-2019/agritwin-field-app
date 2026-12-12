@@ -24,14 +24,45 @@ class Settings(QObject):
     def setValue(self, key, value): pass
 settings_obj=Settings(); engine.rootContext().setContextProperty('settings', settings_obj)
 class PositionSource(QObject):
-    positionInformation = Property('QVariant', lambda self: {'latitudeValid':True,'longitudeValid':True,'latitude':12.0,'longitude':77.0,'haccValid':True,'hacc':5,'altitudeValid':True,'altitude':820,'speedValid':True,'speed':0.2,'directionValid':True,'direction':90,'satellitesInUseValid':True,'satellitesInUse':12})
+    positionInformation = Property('QVariant', lambda self: {'latitudeValid':True,'longitudeValid':True,'latitude':12.00654,'longitude':79.57097,'haccValid':True,'hacc':5,'altitudeValid':True,'altitude':820,'speedValid':True,'speed':0.2,'directionValid':True,'direction':90,'satellitesInUseValid':True,'satellitesInUse':12})
 position_source=PositionSource()
+class MapSettings(QObject):
+    destinationCrs = Property(str, lambda self: 'EPSG:4326')
+    mapUnitsPerPixel = Property(float, lambda self: self._map_units_per_pixel)
+    def __init__(self): super().__init__(); self.width=412; self.height=892; self.center_lon=79.57097; self.center_lat=12.00654; self.extent=None; self._map_units_per_pixel=0.00001
+    @Slot('QVariant')
+    def setCenter(self, point): self.center_lon=float(point.property('x').toNumber()); self.center_lat=float(point.property('y').toNumber())
+    @Slot('QVariant')
+    def setExtent(self, extent):
+        self.extent=extent
+        try:
+            points=list(extent)
+            xs=[float(p.get('x',p.get('lon'))) if isinstance(p,dict) else float(p.property('x').toNumber()) for p in points]
+            ys=[float(p.get('y',p.get('lat'))) if isinstance(p,dict) else float(p.property('y').toNumber()) for p in points]
+            if xs and ys:
+                self.center_lon=(min(xs)+max(xs))/2; self.center_lat=(min(ys)+max(ys))/2
+                self._map_units_per_pixel=max((max(xs)-min(xs))/max(1,self.width-64),(max(ys)-min(ys))/max(1,self.height-360),0.000002)
+        except (TypeError,ValueError,AttributeError): pass
+    @Slot(float)
+    def setZoomLevel(self, zoom): pass
+    @Slot('QVariant', result='QVariant')
+    def coordinateToScreen(self, p):
+        scale = 1.0 / max(self._map_units_per_pixel, 0.000001)
+        return {'x':self.width/2+(float(p.property('x').toNumber())-self.center_lon)*scale,'y':self.height/2-(float(p.property('y').toNumber())-self.center_lat)*scale}
+class CrsUtils(QObject):
+    @Slot(result=str)
+    def wgs84Crs(self): return 'EPSG:4326'
+crs_utils=CrsUtils()
 rootdir = Path(__file__).parents[1] / 'plugins/agritwin_home'
 graphite = QQmlComponent(engine, QUrl.fromLocalFile(str(rootdir / 'Graphite.qml'))).create()
 payload = {"updated_at":"2026-12-12T09:00:00Z","divisions":[{"assignment":"ASN-9","division":"SURVEY-R1-DIV01","division_label":"Cluster 3 (B02, 16th Cross, 78 plants)","farm":"Test farm","due":None,"status":"Assigned","forms":["disease_verification_agritwin_x","pest_scouting_agritwin_x","plant_health_agritwin_x"],"qfield_project_id":"cb9a5ce9-6538-44ef-b323-d1bae6b06dfa"}],"projects":["cb9a5ce9-6538-44ef-b323-d1bae6b06dfa"]}
 script = "const fs=require('fs'),vm=require('vm'),payload=JSON.parse(process.argv[2]);let s=fs.readFileSync(process.argv[1],'utf8').replace(/^\\.pragma library\\s*/m,'');let c={};vm.runInNewContext(s+';this.out=divisionsView('+JSON.stringify(payload)+',\"2026-12-12T09:00:00Z\")',c);process.stdout.write(JSON.stringify(c.out));"
 real_divisions = json.loads(subprocess.check_output(['node','-e',script,str(rootdir/'logic.js'),json.dumps(payload)],text=True))
-feature = {'type':'Feature','properties':{'division':'SURVEY-R1-DIV01','division_id':'SURVEY-R1-DIV01','assignment':'ASN-9','status':'Assigned','label':payload['divisions'][0]['division_label'],'forms':payload['divisions'][0]['forms'],'plants':[{'id':'P-01','lat':12.0,'lon':77.0,'r':8,'done':True},{'id':'P-02','lat':12.0001,'lon':77.0001,'r':8,'done':False},{'id':'P-03','lat':12.01,'lon':77.01,'r':8,'done':False},{'id':'P-04','lat':12.02,'lon':77.02,'r':8,'done':False}],'form_layers':['disease_verification']},'geometry':{'type':'Polygon','coordinates':[[[77,12],[77.001,12],[77.001,12.001],[77,12.001],[77,12]]]}}
+walk_path=Path(__file__).parent/'fixtures/walk.json'
+walk_data=json.loads(walk_path.read_text())
+walk_start=walk_data['path'][0]
+walk_trees=[{'id':f'FRM-B01-P{i+1:04d}','lat':walk_data['tree']['lat']+((i//12)-5.5)*0.000090,'lon':walk_data['tree']['lon']+((i%12)-5.5)*0.000030,'r':3.4,'done':i==0} for i in range(144)]
+feature = {'type':'Feature','properties':{'division':'SURVEY-R1-DIV01','division_id':'SURVEY-R1-DIV01','assignment':'ASN-9','status':'Assigned','label':payload['divisions'][0]['division_label'],'forms':payload['divisions'][0]['forms'],'plants':walk_trees,'form_layers':['disease_verification']},'geometry':{'type':'Polygon','coordinates':[[[walk_data['tree']['lon']-0.00032,walk_data['tree']['lat']-0.00018],[walk_data['tree']['lon']+0.00032,walk_data['tree']['lat']-0.00018],[walk_data['tree']['lon']+0.00032,walk_data['tree']['lat']+0.00018],[walk_data['tree']['lon']-0.00032,walk_data['tree']['lat']+0.00018],[walk_data['tree']['lon']-0.00032,walk_data['tree']['lat']-0.00018]]]}}
 plants=[{'id':'P-01','distance_m':3,'radius_m':8,'bearing':15,'done':True},{'id':'P-02','distance_m':6,'radius_m':8,'bearing':130,'done':False},{'id':'P-03','distance_m':18,'radius_m':8,'bearing':225,'done':False},{'id':'P-04','distance_m':35,'radius_m':8,'bearing':310,'done':False}]
 base_division=real_divisions[0]
 base_division.update({'done_count':1,'total_count':4})
@@ -40,8 +71,8 @@ cases = {
  'today_empty':('TodayScreen.qml',{'divisions':[],'workerName':'Asha Rao'}),
  'today_data':('TodayScreen.qml',{'divisions':real_divisions,'workerName':'Asha Rao','active':base_division,'plantsToday':2,'queueCount':1}),
  'today_error':('TodayScreen.qml',{'divisions':[],'workerName':'Asha Rao','errorText':'Could not load your assignments. Check your connection and try again.'}),
- 'map_division':('DivisionMapScreen.qml',{'selected':feature,'divisions':[feature],'ready':True,'statusText':'Ready · recording enabled','positionSource':position_source,'plants':plants,'formLayers':[{'id':'disease_verification','name':'Disease verification'}],'positionRows':[{'label':'LAT / LON','value':'12.00000, 77.00000'},{'label':'ACCURACY','value':'5 m'}],'currentFix':{'lat':12.0,'lon':77.0},'doneCount':1,'totalCount':4,'nearbyCount':2}),
- 'map_no_division':('DivisionMapScreen.qml',{'selected':None,'divisions':[],'ready':False,'plants':[],'positionRows':[],'currentFix':{'lat':12.0,'lon':77.0}}),
+ 'map_division':('DivisionMapScreen.qml',{'selected':feature,'divisions':[feature],'guide':{'state':8,'headline':'Choose a tree','line':'142 of 144 left, nearest B01-P0017, 8 m','primary':'Go to nearest tree','secondary':"I'm done",'canRecord':True},'ready':True,'statusText':'Ready · recording enabled','positionSource':position_source,'plants':plants,'formLayers':[{'id':'disease_verification','name':'Disease verification'}],'positionRows':[{'label':'LAT / LON','value':'12.00000, 77.00000'},{'label':'ACCURACY','value':'5 m'}],'currentFix':{'lat':12.0,'lon':77.0},'doneCount':1,'totalCount':4,'nearbyCount':2}),
+ 'map_no_division':('DivisionMapScreen.qml',{'selected':None,'divisions':[],'guide':{'state':1,'headline':'No work assigned yet','line':'Your supervisor will assign your next division','primary':'Refresh','secondary':'','canRecord':False},'ready':False,'plants':[],'positionRows':[],'currentFix':{'lat':12.0,'lon':77.0}}),
  'position_collapsed':('DivisionMapScreen.qml',{'selected':feature,'divisions':[feature],'ready':True,'statusText':'Allow location to continue','positionSource':position_source,'plants':plants,'positionCollapsed':True,'positionRows':[],'currentFix':{'lat':12.0,'lon':77.0},'doneCount':1,'totalCount':4,'nearbyCount':2}),
  'pick':('DivisionMapScreen.qml',{'selected':feature,'divisions':[feature],'ready':True,'statusText':'Ready · recording enabled','positionSource':position_source,'plants':plants,'chosenPlant':plants[2],'plantGateOpen':False,'pickerOpen':True,'pickerReasonShown':True,'formLayers':[{'id':'disease_verification','name':'Disease verification'}],'currentFix':{'lat':12.0,'lon':77.0},'doneCount':1,'totalCount':4,'nearbyCount':2}),
  'plant_picker_component':('PlantPicker.qml',{'plants':plants,'chosen':plants[2],'gateOpen':False,'reasonShown':True,'formLayers':[{'id':'disease_verification','name':'Disease verification'}],'currentFix':{'lat':12.0,'lon':77.0}}),
@@ -55,28 +86,40 @@ cases = {
  'sync_chip':('SyncChip.qml',{'waiting':2}),
  'tool_group':('ToolGroup.qml',{'items':['GPS & position details','Layers & legend','Measure','Navigate to a point','Bookmarks','Tracking','Snapping & drawing aids','Search','Settings','Message log'],'groupTitle':'TOOLS'}),
 }
-flow_guides = [
- {'state':1,'headline':'No work assigned yet','line':'Your supervisor will assign your next division','primary':'Refresh','secondary':''},
- {'state':2,'headline':'New work: Cluster 2','line':'Due 31 Dec, 144 plants, 900 m north-east','primary':'Start','secondary':'Later'},
- {'state':3,'headline':'Preparing Cluster 2','line':'Downloading map 42%','primary':'','secondary':'Retry'},
- {'state':4,'headline':'Turn on location','line':'AgriTwin needs your location to guide you to your division','primary':'Allow location','secondary':''},
- {'state':5,'headline':'Finding your location','line':'Stand in the open for a clear signal','primary':'','secondary':'Show division'},
- {'state':6,'headline':'Go to Cluster 2','line':'1.2 km north-east; Recording opens when you arrive','primary':'Directions','secondary':'Show division'},
- {'state':7,'headline':'You are at Cluster 2','line':'Improving GPS: ±40 m, needs ±25 m','primary':'','secondary':''},
- {'state':8,'headline':'Choose a tree','line':'142 of 144 left, nearest B01-P0017, 8 m','primary':'Go to nearest tree','secondary':"I'm done"},
- {'state':9,'headline':'Walk to B01-P0017','line':'12 m north-east','primary':'','secondary':'Change tree'},
- {'state':10,'headline':'B01-P0017','line':'Choose a form','primary':'Choose a form','secondary':'Change tree'},
- {'state':11,'headline':'QField form','line':'','primary':'Save','secondary':''},
- {'state':12,'headline':'B01-P0017 recorded','line':'Sent','primary':'Next tree: B01-P0018, 4 m','secondary':'Add another form'},
- {'state':13,'headline':'Recording in Cluster 2','line':'Choose a form','primary':'Choose a form','secondary':"I'm done"},
- {'state':14,'headline':'You left Cluster 2','line':'Recording is paused. 180 m south','primary':'Directions','secondary':'Show division'},
- {'state':15,'headline':'GPS signal lost','line':'Your open form is safe. Waiting for signal','primary':'','secondary':''},
- {'state':16,'headline':'Finish Cluster 2?','line':'12 trees are not recorded','primary':'Yes, finish','secondary':'Keep working'}
+flow_inputs = [
+ {'hasWork':False}, {'hasWork':True,'newWork':True,'division':'Cluster 2','due':'Due 31 Dec, 144 plants, 900 m NE'},
+ {'hasWork':True,'loading':True,'division':'Cluster 2','download':'Downloading map 42%'},
+ {'hasWork':True,'locationOff':True}, {'hasWork':True,'fix':False},
+ {'hasWork':True,'fix':True,'distance':round(walk_start[2]),'direction':'south-west'},
+ {'hasWork':True,'fix':True,'almost':True,'accuracy':40,'maxAccuracy':25},
+ {'hasWork':True,'fix':True,'arrived':True,'plants':True,'progress':'142 of 144 left','nearestTree':'B01-P0017, 8 m'},
+ {'hasWork':True,'fix':True,'arrived':True,'plants':True,'chosen':True,'tree':'B01-P0101','treeDistance':12,'treeDirection':'south-west'},
+ {'hasWork':True,'fix':True,'arrived':True,'plants':True,'chosen':True,'tree':'B01-P0101','treeNear':True},
+ {'hasWork':True,'fix':True,'arrived':True,'formOpen':True,'tree':'B01-P0101'},
+ {'hasWork':True,'fix':True,'arrived':True,'recorded':True,'tree':'B01-P0101','sent':False,'offline':False,'nextTree':'B01-P0102'},
+ {'hasWork':True,'fix':True,'arrived':True,'plants':False,'division':'Cluster 2'},
+ {'hasWork':True,'left':True,'distance':180,'direction':'south','division':'Cluster 2'},
+ {'hasWork':True,'gpsLost':True,'wasReady':True},
+ {'hasWork':True,'finish':True,'remaining':12,'division':'Cluster 2'}
 ]
+field_logic = rootdir / 'field_logic.js'
+guide_script = "const fs=require('fs'),vm=require('vm'),input=JSON.parse(process.argv[2]);let s=fs.readFileSync(process.argv[1],'utf8').replace(/^\\.pragma library\\s*/m,'');let c={input};vm.runInNewContext(s+';this.out=input.map(x=>guideState(x))',c);process.stdout.write(JSON.stringify(c.out));"
+flow_guides = json.loads(subprocess.check_output(['node','-e',guide_script,str(field_logic),json.dumps(flow_inputs)],text=True))
+def flow_map_settings(state):
+    ms=MapSettings()
+    if state == 8: ms._map_units_per_pixel=0.000003
+    worker=walk_start if state in (6,14) else [walk_data['tree']['lat']+0.000025,walk_data['tree']['lon']] if state==9 else [walk_data['tree']['lat'],walk_data['tree']['lon']]
+    target=[walk_data['tree']['lat'],walk_data['tree']['lon']]
+    ms.center_lat=(worker[0]+target[0])/2-0.0012; ms.center_lon=(worker[1]+target[1])/2
+    return ms
 for index, guide in enumerate(flow_guides, 1):
-    cases[f'flow_{index:02d}'] = ('DivisionMapScreen.qml', {'selected':feature,'divisions':[feature], 'guide':guide,
+    state = guide['state']
+    cases[f'flow_{index:02d}'] = ('DivisionMapScreen.qml', {'selected':feature if state >= 6 else None,'divisions':[feature] if state >= 6 else [], 'guide':guide,'guidanceDistance':str(guide.get('line','')).split('\n')[0],
       'ready':bool(guide['state'] in (8,9,10,11,12,13)), 'positionSource':position_source,'plants':plants,
-      'positionRows':[],'currentFix':{'lat':12.0,'lon':77.0},'doneCount':1,'totalCount':4,'nearbyCount':2})
+      'mapSettings':flow_map_settings(state),'mapPlants':[dict(p, radius_m=p['r']) for p in walk_trees] if state >= 8 else [],
+      'chosenPlant':({'id':walk_data['tree']['id'],'lat':walk_data['tree']['lat'],'lon':walk_data['tree']['lon'],'radius_m':3.4,'distance_m':0,'done':False} if guide['state'] in (9,10,11,12) else None),
+      'formLayers':[{'id':'disease_verification','name':'Disease verification'},{'id':'pest_scouting','name':'Pest scouting'},{'id':'plant_health','name':'Plant health'}],
+      'positionRows':[],'currentFix':(None if state in (1,2,3,4,5,15,16) else {'lat':walk_start[0],'lon':walk_start[1]} if state in (6,14) else {'lat':walk_data['tree']['lat']+0.000025,'lon':walk_data['tree']['lon']} if state==9 else {'lat':walk_data['tree']['lat'],'lon':walk_data['tree']['lon']}),'doneCount':1,'totalCount':144,'nearbyCount':144})
 sizes=[(412,892),(360,740)]
 dpr = app.primaryScreen().devicePixelRatio()
 engine.rootContext().setContextProperty('agritwinBuild', True)
@@ -84,15 +127,30 @@ warnings=[]; engine.warnings.connect(lambda ws:warnings.extend(w.toString() for 
 failures=[]; hashes={}; rendered=[]
 def render(name,qml,props,w,h):
     win=QQuickWindow(); win.resize(w,h); win.setColor('#202528')
+    if name.startswith('flow_'):
+        win.setColor('#dce8dc')
+        if props.get('mapSettings'):
+            props['mapSettings'].width=w; props['mapSettings'].height=h
+        engine.rootContext().setContextProperty('CoordinateReferenceSystemUtils',crs_utils)
     comp=QQmlComponent(engine,QUrl.fromLocalFile(str(rootdir/qml)))
     if comp.isError(): raise RuntimeError('\n'.join(e.toString() for e in comp.errors()))
     initial={'graphite':graphite,'visible':True,'width':w,'height':h,'safeTop':36,'safeBottom':24,**props}
     initial.pop('scrollToBottom',None)
     obj=comp.createWithInitialProperties(initial,engine.rootContext())
     if obj is None: raise RuntimeError(qml+': '+'; '.join(e.toString() for e in comp.errors()))
+    if name == 'flow_11': obj.setVisible(False)
     if name == 'position_collapsed': obj.setProperty('positionCollapsed', True)
     obj.setParentItem(win.contentItem()); win.show()
     for _ in range(8): app.processEvents(); time.sleep(.025)
+    if name == 'flow_08' and (w,h) == (412,892):
+        clusters_value = obj.property('markerClusters')
+        clusters = clusters_value.toVariant() if hasattr(clusters_value, 'toVariant') else clusters_value
+        clusters = clusters or []
+        sizes = [len(group.get('plants', [])) for group in clusters]
+        if sum(sizes) != 144 or not any(size > 1 for size in sizes):
+            failures.append(f"144-tree density clustering failed at 120x35m extent: {len(clusters)} groups, {sum(sizes)} markers")
+        else:
+            print(f"120x35m tree density: 144 markers in {len(sizes)} clusters; largest {max(sizes)}")
     if name == 'pick':
         picker=obj.findChild(QObject,'plantPicker')
         sheet=obj.findChild(QObject,'plantPickerSheet')
@@ -117,16 +175,8 @@ def render(name,qml,props,w,h):
         finish = obj.findChild(QObject, 'finishDivisionButton')
         if finish is None:
             failures.append(path.name + ': finish button missing')
-        else:
-            center = finish.mapToItem(win.contentItem(), finish.width() / 2, finish.height() / 2)
-            cx, cy = round(center.x() * dpr), round(center.y() * dpr)
-            light = 0
-            for y in range(max(0, cy - round(12 * dpr)), min(image.height(), cy + round(13 * dpr))):
-                for x in range(max(0, cx - round(12 * dpr)), min(image.width(), cx + round(13 * dpr))):
-                    color = image.pixelColor(x, y)
-                    if color.red() > 190 and color.green() > 190 and color.blue() > 190:
-                        light += 1
-            if light < 4: failures.append(path.name + ': finish icon has no light pixels near its center')
+        elif not finish.isVisible():
+            failures.append(path.name + ': secondary action is not visible')
     hashes[path.name]=hashlib.sha256(path.read_bytes()).hexdigest(); rendered.append(path)
     if name == 'today_data' and dpr >= 1.9 and (w,h) == (360,740):
         image.save(str(out/'today_data_2x.png'))

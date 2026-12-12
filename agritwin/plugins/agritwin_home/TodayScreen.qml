@@ -4,7 +4,6 @@ import "field_logic.js" as FieldLogic
 
 Item {
   id: root
-  property var metrics: Metrics {}
   property var graphite
   property var divisions: []
   property string lastUpdated: ''
@@ -15,6 +14,7 @@ Item {
   property var progressByProject: ({})
   property var active: null
   property var guide: ({ state: 0, headline: '', line: '', primary: '', secondary: '', canRecord: false })
+  property var metrics: Metrics {}
   property bool loading: false
   property string errorText: ''
   property double safeTop: 0
@@ -22,6 +22,7 @@ Item {
   property string greeting: FieldLogic.greeting(new Date().getHours())
   signal refreshRequested()
   signal divisionSelected(var division)
+  signal navigateRequested(var division)
   signal signOutRequested()
   signal syncRequested()
   signal navigationRequested(string destination)
@@ -29,10 +30,10 @@ Item {
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onPressed: mouse.accepted = true }
   }
   Flickable { anchors.fill: parent; contentHeight: content.implicitHeight + 110 + root.safeTop + root.safeBottom; clip: true
-    Column { id: content; width: Math.max(0, parent.width - root.metrics.screenMargin * 2); anchors.horizontalCenter: parent.horizontalCenter; topPadding: root.safeTop + root.metrics.screenMargin; spacing: root.metrics.cardGap
+    Column { id: content; width: Math.max(0, parent.width - root.metrics.screenMargin * 2); anchors.horizontalCenter: parent.horizontalCenter; topPadding: root.safeTop + root.metrics.screenMargin; spacing: root.metrics.sectionGap
       Row { width: parent.width; spacing: 10
-        Rectangle { width: 48; height: 48; radius: 24; color: graphite.leafSoft; Text { anchors.centerIn: parent; text: root.workerName.length ? root.workerName.charAt(0).toUpperCase() : '?'; color: graphite.leafDeep; font.pixelSize: 19; font.bold: true } }
-        Column { width: Math.max(0, parent.width - 48 - syncChip.width - 30); anchors.verticalCenter: parent.verticalCenter; spacing: 2
+        Rectangle { objectName: 'todayAvatar'; width: 48; height: 48; radius: 24; color: graphite.leafSoft; Text { anchors.centerIn: parent; text: root.workerName.length ? root.workerName.charAt(0).toUpperCase() : '?'; color: graphite.leafDeep; font.pixelSize: 19; font.bold: true } }
+        Column { width: Math.max(0, parent.width - 48 - syncChip.width - 20); anchors.verticalCenter: parent.verticalCenter; spacing: 2
           Text { text: root.greeting; color: graphite.muted; font.pixelSize: 13 }
           Text { text: root.workerName || 'Your field day'; color: graphite.ink; font.pixelSize: 21; font.bold: true; elide: Text.ElideRight; width: parent.width }
         }
@@ -58,11 +59,18 @@ Item {
           Button { text: 'Refresh'; height: 48; leftPadding: 22; rightPadding: 22; onClicked: root.refreshRequested(); background: Rectangle { radius: 24; color: graphite.leafSoft } }
         }
       }
-      Rectangle { visible: !root.loading && !root.errorText && root.divisions.length > 0; width: parent.width; implicitHeight: heroContent.implicitHeight + root.metrics.cardPadding * 2; radius: root.metrics.radiusLarge; color: graphite.night; clip: true
+      Rectangle { objectName: 'todayHeroCard'; visible: !root.loading && !root.errorText && root.divisions.length > 0; width: parent.width; implicitHeight: heroContent.implicitHeight + root.metrics.cardPadding * 2; radius: root.metrics.radiusLarge; color: graphite.night; clip: true
         Column { id: heroContent; anchors.fill: parent; anchors.margins: root.metrics.cardPadding; spacing: root.metrics.cardGap
           Text { text: root.active ? 'NOW  ·  ' + String(root.active.subtitle || '').toUpperCase() : 'YOUR NEXT FIELD TASK'; color: graphite.leaf; font.pixelSize: 10; font.bold: true; font.letterSpacing: 1.4 }
-          Text { text: root.guide.state > 0 ? root.guide.headline : root.active ? String(root.active.title || 'Assigned division') : String(root.divisions.length ? (root.divisions[0].title || 'Assigned division') : 'Assigned division'); color: graphite.nightInk; font.pixelSize: 24; font.bold: true; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; width: parent.width }
-          Text { visible: root.guide.state > 0 && String(root.guide.line || '').length > 0; text: root.guide.line; color: graphite.nightMuted; font.pixelSize: 14; wrapMode: Text.Wrap; width: parent.width }
+          Text { text: root.active ? String(root.active.title || 'Assigned division') : String(root.divisions.length ? (root.divisions[0].title || 'Assigned division') : 'Assigned division'); color: graphite.nightInk; font.pixelSize: 24; font.bold: true; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; width: parent.width }
+          Text { visible: text.length > 0; text: root.guide.state > 5 ? (root.guide.state >= 9 ? String(root.guide.headline || '') + '\n' : '') + String(root.guide.line || '') : ''; color: graphite.nightMuted; font.pixelSize: 14; wrapMode: Text.Wrap; width: parent.width }
+          Text { visible: root.divisions.length === 1 && !!root.active && String(root.active.due_label || '').length > 0; text: root.active ? String(root.active.due_label || '') : ''; color: graphite.nightMuted; font.pixelSize: 12; width: parent.width; wrapMode: Text.Wrap }
+          Flow { visible: root.divisions.length === 1 && !!root.active && (root.active.forms || []).length > 0; width: parent.width; spacing: 6
+            Repeater { model: root.active ? Math.min(3, (root.active.forms || []).length) : 0; delegate: Rectangle { required property int index; width: Math.min(150, heroFormText.implicitWidth + 20); height: 28; radius: 14; color: graphite.night3; border.color: graphite.nightLine
+              Text { id: heroFormText; anchors.centerIn: parent; text: root.active && root.active.forms ? String(root.active.forms[index] || '') : ''; color: graphite.nightInk; font.pixelSize: 10; elide: Text.ElideRight; width: parent.width - 16; horizontalAlignment: Text.AlignHCenter }
+            } }
+            Text { visible: !!root.active && !!root.active.forms && root.active.forms.length > 3; text: root.active && root.active.forms ? '+' + (root.active.forms.length - 3) : ''; color: graphite.nightMuted; font.pixelSize: 11; height: 28; verticalAlignment: Text.AlignVCenter }
+          }
           Row { visible: root.progressAvailable; width: parent.width; spacing: 10
             Canvas { id: progressRing; visible: root.progressAvailable; width: 54; height: 54
               onPaint: { var c=getContext('2d'); c.clearRect(0,0,width,height); c.lineWidth=4; c.strokeStyle='#526057'; c.beginPath(); c.arc(width/2,height/2,22,0,Math.PI*2); c.stroke(); if (root.progressTotal > 0) { c.strokeStyle='#78d894'; c.lineCap='round'; c.beginPath(); c.arc(width/2,height/2,22,-Math.PI/2,-Math.PI/2+Math.PI*2*Math.min(1,root.progressDone/root.progressTotal)); c.stroke(); } }
@@ -75,21 +83,21 @@ Item {
             }
           }
           Row { width: parent.width; spacing: 9
-            Button { width: parent.width - 58; height: 48; text: root.guide.state === 6 ? 'Navigate' : root.guide.state === 13 ? 'Continue recording' : root.guide.state === 2 ? 'Start' : 'Open division'; enabled: root.divisions.length > 0
+            Button { width: parent.width - 58; height: 48; text: [6,9,14].indexOf(root.guide.state) >= 0 ? 'Navigate' : [8,10,11,12,13].indexOf(root.guide.state) >= 0 ? 'Continue recording' : root.guide.state === 2 ? 'Start' : 'Open division'; enabled: root.divisions.length > 0
               background: Rectangle { radius: 24; color: graphite.paper }
               contentItem: Text { text: parent.text; color: graphite.ink; font.pixelSize: 14; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-              onClicked: if (root.divisions.length) root.divisionSelected(root.active || root.divisions[0])
+              onClicked: if (root.divisions.length) { if ([6,9,14].indexOf(root.guide.state) >= 0) root.navigateRequested(root.active || root.divisions[0]); else root.divisionSelected(root.active || root.divisions[0]); }
             }
             Button { width: 48; height: 48; enabled: root.divisions.length > 0
               background: Rectangle { radius: 24; color: graphite.paper }
-              contentItem: Image { anchors.centerIn: parent; width: 24; height: 24; source: 'icons/ic_chevron_right_white_24dp_dark.svg'; sourceSize.width: 48 * Screen.devicePixelRatio; sourceSize.height: 48 * Screen.devicePixelRatio; smooth: false }
+              contentItem: Item { Image { anchors.centerIn: parent; width: 24; height: 24; source: 'icons/ic_chevron_right_white_24dp_dark.svg'; sourceSize.width: 48 * Screen.devicePixelRatio; sourceSize.height: 48 * Screen.devicePixelRatio; smooth: false } }
               onClicked: if (root.divisions.length) root.divisionSelected(root.active || root.divisions[0])
             }
           }
         }
       }
-      Row { visible: !root.loading && !root.errorText; width: parent.width; spacing: root.metrics.cardGap
-        Repeater { model: [{label:'PLANTS RECORDED', value:root.plantsToday}, {label:'WAITING TO SEND', value:root.queueCount}, {label:'DIVISIONS', value:root.assignedCount}]
+      Row { objectName: 'todayMetricsRow'; visible: !root.loading && !root.errorText; width: parent.width; spacing: root.metrics.cardGap
+        Repeater { model: [{label:'PLANTS RECORDED', value:root.progressAvailable ? root.progressDone : '–'}, {label:'WAITING TO SEND', value:root.queueCount}, {label:'DIVISIONS', value:root.assignedCount}]
           delegate: Rectangle { required property var modelData; width: (parent.width - root.metrics.cardGap * 2) / 3; implicitHeight: tileContent.implicitHeight + 24; radius: 19; color: graphite.paper; border.color: graphite.line
             Column { id: tileContent; anchors.fill: parent; anchors.margins: 12; spacing: 8
               Text { text: modelData.value; color: graphite.ink; font.pixelSize: 23; font.bold: true; width: parent.width; elide: Text.ElideRight }
@@ -98,15 +106,16 @@ Item {
           }
         }
       }
-      Row { width: parent.width
-        Text { id: divisionsTitle; visible: root.divisions.length > 0; text: 'Your divisions'; color: graphite.ink; font.pixelSize: 20; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
-        Item { width: Math.max(0, parent.width - divisionsTitle.implicitWidth - refreshButton.width - 8); height: 1 }
-        ToolButton { id: refreshButton; visible: divisionsTitle.visible; width: 48; height: 48; anchors.verticalCenter: parent.verticalCenter; onClicked: root.refreshRequested(); icon.source: 'icons/ic_refresh_black_24dp_dark.svg'; icon.color: graphite.ink; icon.width: 24; icon.height: 24 }
+      Column { id: divisionsSection; objectName: 'todayDivisionSection'; width: parent.width; spacing: 20
+      Row { objectName: 'todayDivisionHeadingRow'; width: parent.width
+        Text { id: divisionsTitle; objectName: 'divisionsTitle'; visible: root.divisions.length > 1; text: 'Your divisions'; color: graphite.ink; font.pixelSize: 20; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
+        Item { width: Math.max(0, parent.width - divisionsTitle.implicitWidth - refreshButton.width + 12); height: 1 }
+        ToolButton { id: refreshButton; objectName: 'todayRefresh'; visible: divisionsTitle.visible; width: 48; height: 48; anchors.verticalCenter: parent.verticalCenter; onClicked: root.refreshRequested(); icon.source: 'icons/ic_refresh_black_24dp_dark.svg'; icon.color: graphite.ink; icon.width: 24; icon.height: 24 }
       }
-      Repeater { model: root.divisions
-        delegate: Button { required property var modelData; objectName: 'divisionCard'; width: content.width; implicitHeight: divisionCard.implicitHeight + root.metrics.cardGap * 2; padding: 0
+      Repeater { model: root.divisions.length > 1 ? root.divisions : []
+        delegate: Button { required property var modelData; objectName: 'divisionCard'; width: content.width; implicitHeight: divisionCard.implicitHeight + root.metrics.cardPadding * 2 + 20; padding: 0
           background: Rectangle { radius: 22; color: graphite.paper; border.color: graphite.line }
-          contentItem: Column { id: divisionCard; anchors.fill: parent; anchors.margins: root.metrics.cardPadding; spacing: 8
+          contentItem: Column { id: divisionCard; objectName: 'divisionCardContent'; anchors.fill: parent; anchors.margins: root.metrics.cardPadding; spacing: 8
             Row { width: parent.width; spacing: 8
               Column { width: parent.width - status.width - 8; spacing: 3
                 Text { text: modelData.title || 'Assigned division'; color: graphite.ink; font.pixelSize: 17; font.bold: true; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; width: parent.width }
@@ -139,6 +148,7 @@ Item {
           }
           onClicked: root.divisionSelected(modelData)
         }
+      }
       }
     }
     property bool refreshArmed: true
