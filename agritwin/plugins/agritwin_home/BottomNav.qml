@@ -3,6 +3,7 @@ import QtQuick.Controls
 
 Item {
   id: root
+  property var metrics: Metrics {}
   property var graphite
   property string current: "today"
   property bool light: false

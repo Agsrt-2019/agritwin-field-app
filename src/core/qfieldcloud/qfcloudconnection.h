@@ -23,6 +23,7 @@
 #include <QJsonDocument>
 #include <QNetworkInformation>
 #include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <QVariantMap>
 
@@ -229,6 +230,9 @@ class QfCloudConnection : public QObject
     QfCloudUserInformation userInformation() const;
 
     Q_INVOKABLE void login( const QString &password = QString() );
+#ifdef AGRITWIN_BUILD
+    Q_INVOKABLE void cancelLogin();
+#endif
     Q_INVOKABLE void logout();
 
     Q_INVOKABLE void getUserOrganizations( const QString &user, bool showCreationOnly = false );
@@ -407,6 +411,10 @@ class QfCloudConnection : public QObject
     QString mAvatarUrl;
     QfCloudUserInformation mUserInformation;
     ConnectionStatus mStatus = ConnectionStatus::Disconnected;
+#ifdef AGRITWIN_BUILD
+    QPointer<QfNetworkReply> mLoginReply;
+    quint64 mLoginAttempt = 0;
+#endif
     ConnectionState mState = ConnectionState::Idle;
 
     int mPendingRequests = 0;

@@ -4,6 +4,7 @@ import "field_logic.js" as FieldLogic
 
 Item {
   id: root
+  property var metrics: Metrics {}
   property var graphite
   property var queue: []
   property bool sending: false
@@ -19,14 +20,14 @@ Item {
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onPressed: mouse.accepted = true }
   }
   Flickable { anchors.fill: parent; contentHeight: content.implicitHeight + 110 + root.safeTop; clip: true
-    Column { id: content; width: Math.max(0, parent.width - 40); anchors.horizontalCenter: parent.horizontalCenter; topPadding: root.safeTop + 20; spacing: 14
+    Column { id: content; width: Math.max(0, parent.width - root.metrics.screenMargin * 2); anchors.horizontalCenter: parent.horizontalCenter; topPadding: root.safeTop + 20; spacing: root.metrics.cardGap
       Row { width: parent.width
         Text { text: 'Sync'; color: graphite.nightInk; font.pixelSize: 28; font.bold: true }
         Item { width: parent.width - 100; height: 1 }
         ToolButton { icon.source: 'icons/ic_arrow_left_white_24dp.svg'; icon.color: graphite.nightInk; icon.width: 24; icon.height: 24; onClicked: root.backRequested() }
       }
       Rectangle { width: parent.width; height: statusContent.implicitHeight + 40; radius: 28; color: graphite.night2; border.color: graphite.nightLine
-        Column { id: statusContent; width: parent.width - 36; anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; anchors.topMargin: 20; spacing: 14
+        Column { id: statusContent; width: parent.width - 36; anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; anchors.topMargin: 20; spacing: root.metrics.cardGap
           Text { text: 'SYNC STATUS'; color: graphite.leaf; font.pixelSize: 10; font.bold: true; font.letterSpacing: 1.5 }
           Text { text: root.queue.length === 0 && !root.sending ? 'All sent' : FieldLogic.syncStatusText(root.queue.length, root.sending, root.online); color: graphite.nightInk; font.pixelSize: 24; font.bold: true; wrapMode: Text.Wrap; width: parent.width }
           Text { text: root.queue.length ? 'Your records are saved on this device and ready to send.' : 'Everything is up to date.'; color: graphite.nightMuted; font.pixelSize: 13; wrapMode: Text.Wrap; width: parent.width }
@@ -67,5 +68,5 @@ Item {
       }
     }
   }
-  BottomNav { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: root.safeBottom + 16; width: parent.width; graphite: root.graphite; current: 'sync'; onNavigate: destination => root.navigationRequested(destination) }
+  BottomNav { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: root.safeBottom + root.metrics.cardGap; width: parent.width; graphite: root.graphite; current: 'sync'; onNavigate: destination => root.navigationRequested(destination) }
 }

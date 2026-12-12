@@ -55,6 +55,28 @@ cases = {
  'sync_chip':('SyncChip.qml',{'waiting':2}),
  'tool_group':('ToolGroup.qml',{'items':['GPS & position details','Layers & legend','Measure','Navigate to a point','Bookmarks','Tracking','Snapping & drawing aids','Search','Settings','Message log'],'groupTitle':'TOOLS'}),
 }
+flow_guides = [
+ {'state':1,'headline':'No work assigned yet','line':'Your supervisor will assign your next division','primary':'Refresh','secondary':''},
+ {'state':2,'headline':'New work: Cluster 2','line':'Due 31 Dec, 144 plants, 900 m north-east','primary':'Start','secondary':'Later'},
+ {'state':3,'headline':'Preparing Cluster 2','line':'Downloading map 42%','primary':'','secondary':'Retry'},
+ {'state':4,'headline':'Turn on location','line':'AgriTwin needs your location to guide you to your division','primary':'Allow location','secondary':''},
+ {'state':5,'headline':'Finding your location','line':'Stand in the open for a clear signal','primary':'','secondary':'Show division'},
+ {'state':6,'headline':'Go to Cluster 2','line':'1.2 km north-east; Recording opens when you arrive','primary':'Directions','secondary':'Show division'},
+ {'state':7,'headline':'You are at Cluster 2','line':'Improving GPS: ±40 m, needs ±25 m','primary':'','secondary':''},
+ {'state':8,'headline':'Choose a tree','line':'142 of 144 left, nearest B01-P0017, 8 m','primary':'Go to nearest tree','secondary':"I'm done"},
+ {'state':9,'headline':'Walk to B01-P0017','line':'12 m north-east','primary':'','secondary':'Change tree'},
+ {'state':10,'headline':'B01-P0017','line':'Choose a form','primary':'Choose a form','secondary':'Change tree'},
+ {'state':11,'headline':'QField form','line':'','primary':'Save','secondary':''},
+ {'state':12,'headline':'B01-P0017 recorded','line':'Sent','primary':'Next tree: B01-P0018, 4 m','secondary':'Add another form'},
+ {'state':13,'headline':'Recording in Cluster 2','line':'Choose a form','primary':'Choose a form','secondary':"I'm done"},
+ {'state':14,'headline':'You left Cluster 2','line':'Recording is paused. 180 m south','primary':'Directions','secondary':'Show division'},
+ {'state':15,'headline':'GPS signal lost','line':'Your open form is safe. Waiting for signal','primary':'','secondary':''},
+ {'state':16,'headline':'Finish Cluster 2?','line':'12 trees are not recorded','primary':'Yes, finish','secondary':'Keep working'}
+]
+for index, guide in enumerate(flow_guides, 1):
+    cases[f'flow_{index:02d}'] = ('DivisionMapScreen.qml', {'selected':feature,'divisions':[feature], 'guide':guide,
+      'ready':bool(guide['state'] in (8,9,10,11,12,13)), 'positionSource':position_source,'plants':plants,
+      'positionRows':[],'currentFix':{'lat':12.0,'lon':77.0},'doneCount':1,'totalCount':4,'nearbyCount':2})
 sizes=[(412,892),(360,740)]
 dpr = app.primaryScreen().devicePixelRatio()
 engine.rootContext().setContextProperty('agritwinBuild', True)
@@ -90,6 +112,7 @@ def render(name,qml,props,w,h):
     path=out/f'{name}{dpr_suffix}_{w}x{h}.png'
     image=win.grabWindow()
     if not image.save(str(path)): failures.append('screenshot failed: '+path.name)
+    if name.startswith('flow_') and (w,h)==(412,892): image.save(str(out/(name+'.png')))
     if name == 'map_division':
         finish = obj.findChild(QObject, 'finishDivisionButton')
         if finish is None:

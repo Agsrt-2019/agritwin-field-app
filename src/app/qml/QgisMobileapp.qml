@@ -41,6 +41,9 @@ import org.qfield.app
 ApplicationWindow {
   id: mainWindow
   property bool agritwinBuildEnabled: agritwinBuild
+  property var agritwinHomePlugin: null
+  property bool agritwinMapMode: agritwinBuildEnabled && agritwinHomePlugin && agritwinHomePlugin.visible && (agritwinHomePlugin.screen === "map" || agritwinHomePlugin.screen === "field")
+  property bool agritwinToolsMode: agritwinBuildEnabled && agritwinHomePlugin && agritwinHomePlugin.toolsMode
   objectName: 'mainWindow'
   visible: true
   flags: Qt.platform.os === "ios" || Qt.platform.os === "android" ? Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint : Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint | (sceneBorderless ? Qt.FramelessWindowHint : 0)
@@ -52,6 +55,22 @@ ApplicationWindow {
 
   Material.theme: QfTheme.darkTheme ? Material.Dark : Material.Light
   Material.accent: QfTheme.mainColor
+
+  Rectangle {
+    id: agritwinToolsReturn
+    visible: mainWindow.agritwinToolsMode
+    z: 10000
+    anchors.top: parent.top
+    anchors.topMargin: mainWindow.sceneTopMargin + 8
+    anchors.horizontalCenter: parent.horizontalCenter
+    width: returnLabel.implicitWidth + 32
+    height: 40
+    radius: 20
+    color: "#111416"
+    border.color: "#303639"
+    Text { id: returnLabel; anchors.centerIn: parent; text: "Back to AgriTwin"; color: "#f6f7f3"; font.pixelSize: 13; font.bold: true }
+    TapHandler { onTapped: if (mainWindow.agritwinHomePlugin) mainWindow.agritwinHomePlugin.returnFromTools() }
+  }
 
   property bool sceneLoaded: false
   property bool sceneBorderless: false
@@ -1356,7 +1375,7 @@ ApplicationWindow {
     /* Location marker reflecting the current GNSS position */
     QfLocationMarker {
       id: locationMarker
-      visible: positionSource.active && positionSource.positionInformation && positionSource.positionInformation.latitudeValid
+      visible: positionSource.active && positionSource.positionInformation && positionSource.positionInformation.latitudeValid && (!mainWindow.agritwinMapMode || (screenLocation.y > mainWindow.agritwinHomePlugin.mapUiFreeTop + 24 && screenLocation.y < mainWindow.agritwinHomePlugin.mapUiFreeBottom - 24 && !(screenLocation.y < mainWindow.sceneTopMargin + 250 && screenLocation.x > mainWindow.width - mainWindow.sceneRightMargin - mainWindow.agritwinHomePlugin.metrics.screenMargin - mainWindow.agritwinHomePlugin.metrics.touch - 24)))
 
       mapSettings: mapCanvas.mapSettings
 
@@ -2054,13 +2073,16 @@ ApplicationWindow {
   QfInformationDrawer {
     id: informationDrawer
 
+    positioningInformationViewEnabled: !mainWindow.agritwinMapMode && positioningSettings.showPositionInformation && !elevationProfile.visible
+    positioningPreciseView.visible: !mainWindow.agritwinMapMode && positioningPreciseEnabled
+
     navigation: navigation
     positionSource: positionSource
     positioningSettings: positioningSettings
 
     cogoOperationSettings.mapSettings: mapCanvas.mapSettings
 
-    digitizingLayerInformationView.visible: stateMachine.state === "digitize"
+    digitizingLayerInformationView.visible: !mainWindow.agritwinMapMode && stateMachine.state === "digitize"
     digitizingLayerInformationView.allowActiveDigitizingLayerChange: dashBoard.allowActiveLayerChange && !digitizingToolbar.geometryRequested
     digitizingLayerInformationView.overwriteDigitizingLayer: digitizingToolbar.geometryRequested ? digitizingToolbar.geometryRequestedLayer : null
 
@@ -2132,7 +2154,7 @@ ApplicationWindow {
     Rectangle {
       id: titleDecorationBackground
 
-      visible: titleDecoration.text != ''
+      visible: !mainWindow.agritwinMapMode && titleDecoration.text != ''
       anchors.top: parent.top
       anchors.topMargin: mainWindow.sceneTopMargin + 4
       anchors.left: parent.left
@@ -2174,7 +2196,7 @@ ApplicationWindow {
     Rectangle {
       id: copyrightDecorationBackground
 
-      visible: copyrightDecoration.text != ''
+      visible: !mainWindow.agritwinMapMode && copyrightDecoration.text != ''
       anchors.left: parent.left
       anchors.leftMargin: 56 + mainWindow.sceneLeftMargin
       anchors.right: parent.right
@@ -2215,7 +2237,7 @@ ApplicationWindow {
     QfParameterizedImage {
       id: imageDecoration
 
-      visible: source != ''
+      visible: !mainWindow.agritwinMapMode && source != ''
       anchors.left: parent.left
       anchors.leftMargin: 56 + mainWindow.sceneLeftMargin
       anchors.right: parent.right
@@ -2313,7 +2335,7 @@ ApplicationWindow {
       id: compassButton
       objectName: "compassButton"
 
-      visible: mapCanvas.mapSettings.rotation !== 0 && !stateMachine.is3DView
+      visible: !mainWindow.agritwinMapMode && mapCanvas.mapSettings.rotation !== 0 && !stateMachine.is3DView
       anchors.left: parent.left
       anchors.bottom: parent.bottom
       anchors.leftMargin: mainWindow.sceneLeftMargin + 4
@@ -2341,7 +2363,7 @@ ApplicationWindow {
     }
 
     QfScaleBar {
-      visible: qfieldSettings.showScaleBar && !stateMachine.is3DView
+      visible: !mainWindow.agritwinMapMode && qfieldSettings.showScaleBar && !stateMachine.is3DView
       mapSettings: mapCanvas.mapSettings
       anchors.left: parent.left
       anchors.bottom: parent.bottom
@@ -2367,7 +2389,7 @@ ApplicationWindow {
       anchors.bottom: parent.bottom
       anchors.bottomMargin: (parent.height - zoomToolbar.height / 2) / 2
       spacing: 8
-      visible: qfieldSettings.showZoomControls && (!screenLocker.enabled && (locationToolbar.height + digitizingToolbarContainer.height) / (digitizingToolbarContainer.y) < 0.41)
+      visible: !mainWindow.agritwinMapMode && qfieldSettings.showZoomControls && (!screenLocker.enabled && (locationToolbar.height + digitizingToolbarContainer.height) / (digitizingToolbarContainer.y) < 0.41)
 
       QfToolButton {
         id: zoomInButton
@@ -2441,7 +2463,7 @@ ApplicationWindow {
       anchors.rightMargin: mainWindow.sceneRightMargin + 4
 
       z: 10
-      visible: !screenLocker.enabled
+      visible: !mainWindow.agritwinMapMode && !screenLocker.enabled
 
       onStateChanged: {
         if (state == "off") {
@@ -2458,7 +2480,7 @@ ApplicationWindow {
     QfDropShadow {
       anchors.fill: locatorItem
       z: locatorItem.z
-      visible: locatorItem.searchFieldVisible
+      visible: !mainWindow.agritwinMapMode && locatorItem.searchFieldVisible
       verticalOffset: 2
       radius: 10
       color: "#66212121"
@@ -2469,7 +2491,7 @@ ApplicationWindow {
     Row {
       id: mainMenuBar
       objectName: "mainMenuBar"
-      visible: !screenLocker.enabled
+      visible: !mainWindow.agritwinMapMode && !screenLocker.enabled
       width: childrenRect.width
       height: childrenRect.height
       topPadding: mainWindow.sceneTopMargin + 4
@@ -2570,7 +2592,7 @@ ApplicationWindow {
     Column {
       id: mainToolbar
       objectName: "mainToolbar"
-      visible: !screenLocker.enabled
+      visible: !mainWindow.agritwinMapMode && !screenLocker.enabled
       anchors.left: mainMenuBar.left
       anchors.top: mainMenuBar.bottom
       anchors.leftMargin: mainWindow.sceneLeftMargin + 4
@@ -3078,6 +3100,7 @@ ApplicationWindow {
     Column {
       id: locationToolbar
       objectName: "locationToolbar"
+      visible: !mainWindow.agritwinMapMode
       anchors.right: parent.right
       anchors.rightMargin: mainWindow.sceneRightMargin + 4
       anchors.bottom: digitizingToolbarContainer.top
@@ -3331,7 +3354,7 @@ ApplicationWindow {
           width: gnssButton.width / 4
           topMargin: gnssButton.width / 24
           rightMargin: gnssButton.width / 24
-          visible: positioningSettings.accuracyIndicator && gnssButton.state === "On" && positionSource.positionInformation.accuracyQuality != QfGnssPositionInformation.AccuracyUndetermined
+          visible: !mainWindow.agritwinMapMode && positioningSettings.accuracyIndicator && gnssButton.state === "On" && positionSource.positionInformation.accuracyQuality != QfGnssPositionInformation.AccuracyUndetermined
           color: {
             if (!positionSource.positionInformation || !positionSource.positionInformation.haccValid)
               return QfTheme.accuracyBad;
@@ -3710,6 +3733,11 @@ ApplicationWindow {
     Component.onCompleted: focusstack.addFocusTaker(this)
 
     onOpened: {
+      if (mainWindow.agritwinBuildEnabled) {
+        settings.setValue("/QField/showDashBoardGuide", false);
+        settings.setValue("/QField/showCloudButtonGuide", false);
+        return;
+      }
       if (settings.valueBool("/QField/showDashboardGuide", true)) {
         dashboardTour.index = 0;
         dashboardTour.runTour();
@@ -5221,7 +5249,7 @@ ApplicationWindow {
         }
         if (cloudConnection.isReachable) {
           if (!settings.valueBool("/QField/showMapCanvasGuide", true) && settings.valueBool("/QField/showCloudButtonGuide", true) && cloudProjectsModel.layerObserver.deltaFileWrapper.count > 0) {
-            cloudMenuTour.runTour();
+            if (!mainWindow.agritwinBuildEnabled) cloudMenuTour.runTour();
             settings.setValue("/QField/showCloudButtonGuide", false);
           }
         }
@@ -6055,6 +6083,7 @@ ApplicationWindow {
 
   QfGuide {
     id: mapCanvasTour
+    visible: !mainWindow.agritwinBuildEnabled
     baseRoot: mainWindow
     objectName: 'mapCanvasTour'
 
@@ -6080,6 +6109,11 @@ ApplicationWindow {
     ]
 
     function startOnFreshRun() {
+      if (mainWindow.agritwinBuildEnabled) {
+        settings.setValue("/QField/showMapCanvasGuide", false);
+        blockGuide();
+        return;
+      }
       const startupGuide = settings.valueBool("/QField/showMapCanvasGuide", true);
       if (startupGuide) {
         runTour();
@@ -6090,6 +6124,7 @@ ApplicationWindow {
 
   QfGuide {
     id: dashboardTour
+    visible: !mainWindow.agritwinBuildEnabled
     baseRoot: mainWindow
     objectName: 'dashboardTour'
     z: dashBoard.z + 1
@@ -6137,6 +6172,7 @@ ApplicationWindow {
 
   QfGuide {
     id: cloudButtonTour
+    visible: !mainWindow.agritwinBuildEnabled
     baseRoot: mainWindow
     objectName: 'cloudButtonTour'
     z: dashBoard.z + 1
@@ -6154,6 +6190,7 @@ ApplicationWindow {
 
   QfGuide {
     id: cloudMenuTour
+    visible: !mainWindow.agritwinBuildEnabled
     baseRoot: mainWindow
     objectName: 'cloudMenuTour'
 
@@ -6177,6 +6214,18 @@ ApplicationWindow {
       settings.setValue("/QField/showMapCanvasGuide", false);
       settings.setValue("/QField/showDashBoardGuide", false);
       settings.setValue("/QField/showCloudButtonGuide", false);
+    }
+
+    Component.onCompleted: {
+      if (mainWindow.agritwinBuildEnabled) {
+        settings.setValue("/QField/showMapCanvasGuide", false);
+        settings.setValue("/QField/showDashBoardGuide", false);
+        settings.setValue("/QField/showCloudButtonGuide", false);
+        mapCanvasTour.blockGuide();
+        dashboardTour.blockGuide();
+        cloudButtonTour.blockGuide();
+        cloudMenuTour.blockGuide();
+      }
     }
   }
 

@@ -4,6 +4,7 @@ import "field_logic.js" as FieldLogic
 
 Item {
   id: root
+  property var metrics: Metrics {}
   property var graphite
   property var plants: []
   property var chosen: null
@@ -54,16 +55,16 @@ Item {
       }
     }
     ListView { id: list; width: parent.width; height: Math.max(90, Math.min(210, root.height - 450)); clip: true; spacing: 7; model: root.plants
-      delegate: Button { required property var modelData; width: list.width; height: 60; padding: 9
+      delegate: Button { required property var modelData; width: list.width; implicitHeight: plantRowContent.implicitHeight + 18; padding: 9
         background: Rectangle { radius: 17; color: root.chosen && root.chosen.id === modelData.id ? graphite.leafSoft : graphite.ivory; border.color: root.chosen && root.chosen.id === modelData.id ? graphite.leafDeep : graphite.line }
-        contentItem: Row { spacing: 10
-          Image { width: 20; height: 20; source: 'icons/ic_compass_arrow_24dp_dark.svg'; rotation: modelData.bearing || 0; sourceSize.width: 20 * Screen.devicePixelRatio; sourceSize.height: 20 * Screen.devicePixelRatio; anchors.verticalCenter: parent.verticalCenter }
-          Column { width: Math.max(0, parent.width - 120); anchors.verticalCenter: parent.verticalCenter; spacing: 2
-            Text { text: modelData.id; color: graphite.ink; font.pixelSize: 15; font.bold: true }
+        contentItem: Item { id: plantRowContent; implicitHeight: plantDetails.implicitHeight
+          Image { id: plantBearing; x: 0; width: 18; height: 18; source: 'icons/ic_compass_arrow_24dp_dark.svg'; rotation: modelData.bearing || 0; sourceSize.width: 20 * Screen.devicePixelRatio; sourceSize.height: 20 * Screen.devicePixelRatio; anchors.verticalCenter: parent.verticalCenter }
+          Column { id: plantDetails; anchors.left: plantBearing.right; anchors.leftMargin: root.metrics.cardGap; anchors.right: plantDistance.left; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 2
+            Text { text: modelData.id; color: graphite.ink; font.pixelSize: 15; font.bold: true; width: parent.width; elide: Text.ElideRight }
             Text { text: modelData.distance_m <= modelData.radius_m ? '● In range' : '○ Outside range'; color: modelData.distance_m <= modelData.radius_m ? graphite.leafDeep : graphite.amber; font.pixelSize: 11 }
             Text { visible: !!modelData.last_checked; text: 'Last checked ' + modelData.last_checked; color: graphite.muted; font.pixelSize: 9 }
           }
-          Text { text: Math.round(modelData.distance_m) + ' m'; color: graphite.ink; font.pixelSize: 18; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
+          Text { id: plantDistance; text: Math.round(modelData.distance_m) + ' m'; color: graphite.ink; font.pixelSize: 18; font.bold: true; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: 55; elide: Text.ElideRight }
         }
         onClicked: root.plantSelected(modelData)
       }

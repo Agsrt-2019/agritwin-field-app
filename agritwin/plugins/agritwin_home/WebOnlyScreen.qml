@@ -3,6 +3,7 @@ import QtQuick.Controls
 
 Item {
   id: root
+  property var metrics: Metrics {}
   property var graphite
   signal signOutRequested()
   Rectangle { anchors.fill: parent; color: graphite.night }

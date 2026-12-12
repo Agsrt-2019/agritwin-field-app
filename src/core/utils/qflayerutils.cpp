@@ -16,6 +16,8 @@
 
 #include "qflayerutils.h"
 
+#include <algorithm>
+#include <memory>
 #include <QQmlEngine>
 #include <QScopeGuard>
 #include <qgsfillsymbol.h>
@@ -41,6 +43,10 @@
 #include <qgsrasterlayer.h>
 #include <qgsrasterlayerelevationproperties.h>
 #include <qgssinglesymbolrenderer.h>
+#include <qgscategorizedsymbolrenderer.h>
+#include <qgscoordinatetransform.h>
+#include <qgsrectangle.h>
+#include "qgsquickmapsettings.h"
 #include <qgsstringutils.h>
 #include <qgssymbol.h>
 #include <qgssymbollayer.h>
@@ -55,6 +61,58 @@ QfLayerUtils::QfLayerUtils( QObject *parent )
   : QObject( parent )
 {
 }
+
+#ifdef AGRITWIN_BUILD
+void QfLayerUtils::styleAgriTwinOverlay( QgsVectorLayer *layer, bool plants )
+{
+  if ( !layer || !layer->isValid() )
+    return;
+
+  if ( !plants )
+  {
+    std::unique_ptr<QgsLineSymbol> symbol = QgsLineSymbol::createSimple( { { QStringLiteral( "line_color" ), QStringLiteral( "#66d58b" ) }, { QStringLiteral( "line_width" ), QStringLiteral( "0.53" ) }, { QStringLiteral( "line_width_unit" ), QStringLiteral( "MM" ) } );
+    if ( symbol )
+      layer->setRenderer( new QgsSingleSymbolRenderer( symbol.release() ) );
+    return;
+  }
+
+  auto marker = []( const QString &fill, const QString &outline, const QString &width ) -> QgsSymbol * {
+    return QgsMarkerSymbol::createSimple( { { QStringLiteral( "name" ), QStringLiteral( "circle" ) }, { QStringLiteral( "size" ), QStringLiteral( "2.12" ) }, { QStringLiteral( "size_unit" ), QStringLiteral( "MM" ) }, { QStringLiteral( "color" ), fill }, { QStringLiteral( "outline_color" ), outline }, { QStringLiteral( "outline_width" ), width }, { QStringLiteral( "outline_width_unit" ), QStringLiteral( "MM" ) } ).release();
+  };
+  QgsCategoryList categories;
+  categories << QgsRendererCategory( QStringLiteral( "recorded" ), marker( QStringLiteral( "#66d58b" ), QStringLiteral( "#245d3a" ), QStringLiteral( "0.35" ) ), QStringLiteral( "Recorded" ) );
+  categories << QgsRendererCategory( QStringLiteral( "todo" ), marker( QStringLiteral( "#ffffff" ), QStringLiteral( "#26332b" ), QStringLiteral( "0.55" ) ), QStringLiteral( "To do" ) );
+  categories << QgsRendererCategory( QStringLiteral( "selected" ), marker( QStringLiteral( "transparent" ), QStringLiteral( "#66d58b" ), QStringLiteral( "0.75" ) ), QStringLiteral( "Selected" ) );
+  layer->setRenderer( new QgsCategorizedSymbolRenderer( QStringLiteral( "style" ), categories ) );
+}
+
+void QfLayerUtils::zoomToAgriTwinDivision( QgsVectorLayer *layer, QgsQuickMapSettings *mapSettings, double freeTop, double freeBottom, double margin )
+{
+  if ( !layer || !layer->isValid() || !mapSettings || !mapSettings->destinationCrs().isValid() )
+    return;
+
+  const double dpr = std::max( 1.0, mapSettings->devicePixelRatio() );
+  const double width = mapSettings->outputSize().width() / dpr;
+  const double height = mapSettings->outputSize().height() / dpr;
+  const double usableHeight = freeBottom - freeTop - 2.0 * margin;
+  const double usableWidth = width - 2.0 * margin;
+  if ( width <= 0.0 || height <= 0.0 || usableHeight <= 0.0 || usableWidth <= 0.0 )
+    return;
+
+  QgsCoordinateTransform transform( layer->crs(), mapSettings->destinationCrs(), mapSettings->transformContext() );
+  QgsRectangle bounds = transform.transformBoundingBox( layer->extent() );
+  if ( bounds.isNull() || bounds.isEmpty() )
+    return;
+
+  const double extentHeight = std::max( bounds.height() * height / usableHeight, bounds.width() * height / usableWidth );
+  const double extentWidth = extentHeight * width / height;
+  const double unitsPerPixel = extentHeight / height;
+  const double freeCenter = ( freeTop + freeBottom ) / 2.0;
+  const double centerY = bounds.center().y() + ( freeCenter - height / 2.0 ) * unitsPerPixel;
+  const QgsRectangle fitted( bounds.center().x() - extentWidth / 2.0, centerY - extentHeight / 2.0, bounds.center().x() + extentWidth / 2.0, centerY + extentHeight / 2.0 );
+  mapSettings->setExtent( fitted );
+}
+#endif
 
 void QfLayerUtils::setDefaultRenderer( QgsVectorLayer *layer, QgsProject *project, const QString &attachmentField, const QString &colorField )
 {

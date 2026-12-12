@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../plugins/agritwin_home/field_logic.js', import.meta.url), 'utf8').replace(/^\.pragma library\s*/m, '');
 const context = {};
-vm.runInNewContext(`${source}\nthis.api = { evaluateReadiness, nearestPlants, plantGate, nextPlant, outsideReasonAllowed, queueAfterCapture, flushBatch, pathTail, formScope, bearingDegrees, radarPlacement, syncStatusText, greeting, scopeFeatureForAssignment, plantsProgress };`, context);
+vm.runInNewContext(`${source}\nthis.api = { evaluateReadiness, nearestPlants, plantGate, nextPlant, outsideReasonAllowed, queueAfterCapture, flushBatch, pathTail, formScope, bearingDegrees, radarPlacement, syncStatusText, greeting, scopeFeatureForAssignment, plantsProgress, guideState, polygonDistance, distanceToDivision, compass };`, context);
 const api = context.api;
 
 // Behavior references: live_plugin.qml:330-401; live.py:408-424.
@@ -15,7 +15,9 @@ test('readiness enters at inclusive near and quality thresholds, retains lost fi
   assert.equal(api.evaluateReadiness({}, { valid: true, accuracy: 25 }, 50.01, rules).ready, false);
   assert.equal(api.evaluateReadiness({}, { valid: true, accuracy: 25.01 }, 20, rules).ready, false);
   assert.equal(api.evaluateReadiness({ ready: true }, null, -1, rules).ready, true);
-  assert.equal(api.evaluateReadiness({ ready: true }, { valid: true, accuracy: 50 }, 150.01, rules).ready, false);
+  let leaving = { ready: true };
+  [0, 3000, 6000].forEach(time => { leaving = api.evaluateReadiness(leaving, { valid: true, accuracy: 50, time }, 150.01, rules); });
+  assert.equal(leaving.ready, false);
 });
 
 // Reference: live_plugin.qml:466-482; live.py:376-398. Plant radius already includes crown plus buffer.
@@ -114,4 +116,60 @@ test('scope selects the tapped assignment and skips a Submitted first feature', 
   assert.equal(api.scopeFeatureForAssignment(scope, ''), scope.divisions[1]);
   assert.deepEqual(JSON.parse(JSON.stringify(api.plantsProgress(scope.divisions[1], {}))), { total: 1, done: 1 });
   assert.equal(api.scopeFeatureForAssignment({ divisions: [{ properties: { status: 'Submitted' } }] }, ''), null);
+});
+
+test('guide decision covers all 16 states and keeps recording absent before arrival', () => {
+  const rows = [
+    [{hasWork:false},1], [{hasWork:true,newWork:true,division:'Cluster 2'},2], [{hasWork:true,loading:true},3],
+    [{hasWork:true,locationOff:true},4], [{hasWork:true,fix:false},5], [{hasWork:true,fix:true,distance:1200,direction:'north-east'},6],
+    [{hasWork:true,fix:true,distance:5,almost:true,accuracy:40,maxAccuracy:25},7], [{hasWork:true,fix:true,arrived:true,plants:true,progress:'142 of 144 left'},8],
+    [{hasWork:true,fix:true,arrived:true,plants:true,chosen:true,tree:'B01-P0017',distance:12,direction:'north-east'},9],
+    [{hasWork:true,fix:true,arrived:true,plants:true,chosen:true,tree:'B01-P0017',treeNear:true},10],
+    [{hasWork:true,fix:true,arrived:true,plants:true,formOpen:true},11], [{hasWork:true,fix:true,arrived:true,plants:true,recorded:true},12],
+    [{hasWork:true,fix:true,arrived:true,plants:false},13], [{hasWork:true,fix:true,left:true,distance:180,direction:'south'},14],
+    [{hasWork:true,fix:false,wasReady:true,gpsLost:true},15], [{hasWork:true,fix:true,arrived:true,finish:true,remaining:12},16]
+  ];
+  for (const [input, expected] of rows) assert.equal(api.guideState(input).state, expected);
+  for (const [input] of rows.slice(0, 7)) assert.equal(api.guideState(input).canRecord, false);
+  assert.equal(api.guideState({hasWork:true,fix:true,arrived:true,formOpen:true,gpsLost:true}).canRecord, true);
+});
+
+test('arrival hysteresis requires three outside fixes spanning six seconds', () => {
+  const rules={near_meters:10,leave_meters:12,max_accuracy_meters:25};
+  let state={ready:true};
+  for(const time of [0,2000,4000]) { state=api.evaluateReadiness(state,{valid:true,accuracy:10,time},20,rules); assert.equal(state.ready,true); }
+  state=api.evaluateReadiness(state,{valid:true,accuracy:10,time:6000},20,rules);
+  assert.equal(state.ready,false); assert.equal(state.reasonCode,'left');
+});
+
+test('division edge distance handles interior, boundary, exterior, holes and multiple polygons', () => {
+  const poly={type:'Feature',geometry:{type:'Polygon',coordinates:[[[0,0],[.001,0],[.001,.001],[0,.001],[0,0]],[[.0004,.0004],[.0006,.0004],[.0006,.0006],[.0004,.0006],[.0004,.0004]]]},properties:{}};
+  const inside=api.distanceToDivision(poly,.0002,.0002);
+  assert.equal(inside.d,0);
+  const hole=api.distanceToDivision(poly,.0005,.0005);
+  assert.ok(hole.d>0 && hole.d<20);
+  const outside=api.distanceToDivision(poly,.0005,.0011);
+  assert.ok(outside.d>0 && outside.d<15);
+  const multi={type:'Feature',geometry:{type:'MultiPolygon',coordinates:[[[[0,0],[.001,0],[.001,.001],[0,.001],[0,0]]],[[[.01,0],[.011,0],[.011,.001],[.01,.001],[.01,0]]]]},properties:{}};
+  assert.equal(api.distanceToDivision(multi,.0005,.0105).d,0);
+});
+
+test('walk sequence exposes guidance and keeps layers read only until arrival', () => {
+  const seq = [
+    api.guideState({hasWork:true,fix:true,distance:1200,direction:'north-east'}),
+    api.guideState({hasWork:true,fix:true,arrived:true,plants:true,progress:'142 of 144 left'}),
+    api.guideState({hasWork:true,fix:true,arrived:true,plants:true,chosen:true,tree:'B01-P0017',distance:12,direction:'north-east'}),
+    api.guideState({hasWork:true,fix:true,arrived:true,plants:true,chosen:true,tree:'B01-P0017',treeNear:true}),
+    api.guideState({hasWork:true,fix:true,arrived:true,plants:true,formOpen:true}),
+    api.guideState({hasWork:true,fix:true,arrived:true,plants:true,recorded:true,sent:true,tree:'B01-P0017',nextTree:'B01-P0018, 4 m'}),
+    api.guideState({hasWork:true,fix:true,arrived:true,plants:true,chosen:true,tree:'B01-P0018',distance:4})
+  ];
+  assert.deepEqual(Array.from(seq,p=>p.state),[6,8,9,10,11,12,9]);
+  assert.match(seq[0].line,/1.2 km north-east/);
+  assert.equal(seq[0].canRecord,false);
+  assert.equal(seq[4].primary,'Save');
+  assert.equal(seq[5].headline,'B01-P0017 recorded');
+  assert.match(seq[5].primary,/B01-P0018/);
+  const locked=api.formScope({form_layers:['f'],allowed_layers:['f'],divisions:[{properties:{division_id:'d',form_layers:['f']}}]},[],false,false,'worker')[0];
+  assert.equal(locked.editable,false);
 });

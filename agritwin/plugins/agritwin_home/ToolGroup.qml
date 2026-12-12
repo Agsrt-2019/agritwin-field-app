@@ -3,6 +3,7 @@ import QtQuick.Controls
 
 Column {
   id: root
+  property var metrics: Metrics {}
   property var graphite
   property string groupTitle: ''
   property var items: []

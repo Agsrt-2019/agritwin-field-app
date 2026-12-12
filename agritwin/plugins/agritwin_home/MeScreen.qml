@@ -3,6 +3,7 @@ import QtQuick.Controls
 
 Item {
   id: root
+  property var metrics: Metrics {}
   property var graphite
   property string name: ''
   property string username: ''
@@ -18,7 +19,7 @@ Item {
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onPressed: mouse.accepted = true }
   }
   Flickable { objectName: 'meFlickable'; anchors.fill: parent; contentHeight: content.implicitHeight + 110 + root.safeTop + root.safeBottom; clip: true
-    Column { id: content; width: Math.max(0, parent.width - 40); anchors.horizontalCenter: parent.horizontalCenter; topPadding: root.safeTop + 20; spacing: 14
+    Column { id: content; width: Math.max(0, parent.width - root.metrics.screenMargin * 2); anchors.horizontalCenter: parent.horizontalCenter; topPadding: root.safeTop + 20; spacing: root.metrics.cardGap
       Row { width: parent.width; spacing: 13
         Rectangle { width: 58; height: 58; radius: 29; color: graphite.leafSoft; Text { anchors.centerIn: parent; text: root.name.length ? root.name.charAt(0).toUpperCase() : '?'; color: graphite.leafDeep; font.pixelSize: 23; font.bold: true } }
         Column { anchors.verticalCenter: parent.verticalCenter; spacing: 3
@@ -31,5 +32,5 @@ Item {
       ToolGroup { width: parent.width; graphite: root.graphite; groupTitle: 'APP'; items: ['Sync settings', 'About AgriTwin', 'Sign out']; onSelected: item => { if (item === 'Sync settings') root.syncRequested(); else if (item === 'About AgriTwin') root.aboutRequested(); else root.signOutRequested() } }
     }
   }
-  BottomNav { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: root.safeBottom + 16; width: parent.width; graphite: root.graphite; current: 'me'; light: true; onNavigate: destination => root.navigationRequested(destination) }
+  BottomNav { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: root.safeBottom + root.metrics.cardGap; width: parent.width; graphite: root.graphite; current: 'me'; light: true; onNavigate: destination => root.navigationRequested(destination) }
 }

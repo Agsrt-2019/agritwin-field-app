@@ -21,6 +21,9 @@
 #include <qgis.h>
 #include <qgstextformat.h>
 #include <qgsvectorlayer.h>
+#ifdef AGRITWIN_BUILD
+#include "qgsquickmapsettings.h"
+#endif
 
 class QfFeatureModel;
 class QgsVectorLayer;
@@ -94,6 +97,11 @@ class QfLayerUtils : public QObject
 
   public:
     explicit QfLayerUtils( QObject *parent = nullptr );
+
+#ifdef AGRITWIN_BUILD
+    Q_INVOKABLE void styleAgriTwinOverlay( QgsVectorLayer *layer, bool plants );
+    Q_INVOKABLE void zoomToAgriTwinDivision( QgsVectorLayer *layer, QgsQuickMapSettings *mapSettings, double freeTop, double freeBottom, double margin = 24.0 );
+#endif
 
     /**
     * Returns the default symbol for a given layer.

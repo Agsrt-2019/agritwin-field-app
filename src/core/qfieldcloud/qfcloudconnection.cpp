@@ -736,12 +736,28 @@ void QfCloudConnection::login( const QString &password )
                                                                                  { "username", mUsername },
                                                                                  { "password", mPassword },
                                                                                } ) );
+#ifdef AGRITWIN_BUILD
+  const quint64 loginAttempt = ++mLoginAttempt;
+  mLoginReply = reply;
+#endif
 
   // Handle login redirect as an error state
-  connect( reply, &QfNetworkReply::redirected, this, [this, reply]() {
+  connect( reply, &QfNetworkReply::redirected, this, [this, reply
+#ifdef AGRITWIN_BUILD
+                                                        , loginAttempt
+#endif
+                                                      ]() {
     QNetworkReply *rawReply = reply->currentRawReply();
     reply->deleteLater();
     rawReply->deleteLater();
+
+#ifdef AGRITWIN_BUILD
+    if ( loginAttempt != mLoginAttempt )
+    {
+      return;
+    }
+    mLoginReply = nullptr;
+#endif
 
     emit loginFailed( tr( "Login error due to unexpected redirect, please retry later" ) );
 
@@ -749,7 +765,11 @@ void QfCloudConnection::login( const QString &password )
     return;
   } );
 
-  connect( reply, &QfNetworkReply::finished, this, [this, reply, loginUsingToken]() {
+  connect( reply, &QfNetworkReply::finished, this, [this, reply, loginUsingToken
+#ifdef AGRITWIN_BUILD
+                                                      , loginAttempt
+#endif
+                                                    ]() {
     QNetworkReply *rawReply = reply->currentRawReply();
 
     Q_ASSERT( reply->isFinished() );
@@ -757,6 +777,14 @@ void QfCloudConnection::login( const QString &password )
 
     reply->deleteLater();
     rawReply->deleteLater();
+
+#ifdef AGRITWIN_BUILD
+    if ( loginAttempt != mLoginAttempt )
+    {
+      return;
+    }
+    mLoginReply = nullptr;
+#endif
 
     if ( rawReply->error() != QNetworkReply::NoError )
     {
@@ -839,6 +867,22 @@ void QfCloudConnection::login( const QString &password )
     setStatus( ConnectionStatus::LoggedIn );
   } );
 }
+
+#ifdef AGRITWIN_BUILD
+void QfCloudConnection::cancelLogin()
+{
+  if ( !mLoginReply )
+  {
+    return;
+  }
+
+  ++mLoginAttempt;
+  QPointer<QfNetworkReply> reply = mLoginReply;
+  mLoginReply = nullptr;
+  reply->abort();
+  setStatus( ConnectionStatus::Disconnected );
+}
+#endif
 
 void QfCloudConnection::logout()
 {
