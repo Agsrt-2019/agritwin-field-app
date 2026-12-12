@@ -761,7 +761,7 @@ Item {
   function fitMapPoints(mapSettings, points, top, bottom) {
     var canvas = iface.mapCanvas(), w = Number(canvas && canvas.width), h = Number(canvas && canvas.height);
     if (!points.length || !(w > 0) || !(h > 0)) return;
-    var view = FieldLogic.fitExtent(points.map(function (p) { return { x: Number(p.x), y: Number(p.y) }; }), w, h, Number(top), Number(bottom), 40);
+    var view = FieldLogic.fitExtent(points.map(function (p) { return { x: Number(p.x), y: Number(p.y) }; }), w, h, Number(top), Number(bottom), 84); // clear of the map buttons
     if (!view) return;
     mapSettings.setExtentFromPoints([GeometryUtils.point(view.minX, view.minY), GeometryUtils.point(view.maxX, view.maxY)], 0, false);
   }
@@ -1106,7 +1106,7 @@ Item {
     BottomNav { id: mapNav; anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: plugin.safeBottom + 16; width: parent.width; graphite: plugin.graphite; current: 'map'; onNavigate: destination => plugin.navigateTo(destination) }
   }
   Column {
-    visible: (plugin.screen === 'map' || plugin.screen === 'field') && !plugin.isFeatureFormOpen()
+    visible: (plugin.screen === 'map' || plugin.screen === 'field') && !plugin.isFeatureFormOpen() && !divisionScreen.pickerOpen
     z: 20
     anchors.right: parent.right
     anchors.rightMargin: (iface.mainWindow() ? iface.mainWindow().sceneRightMargin : 0) + plugin.metrics.screenMargin

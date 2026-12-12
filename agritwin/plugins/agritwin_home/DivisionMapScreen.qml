@@ -33,8 +33,8 @@ Item {
   property int queueLength: 0
   property bool positionCollapsed: false
   property bool sentBackOpen: sentBack.visible
-  readonly property real mapViewportTop: Math.max(mapTopControls.y + mapTopControls.height, root.safeTop + 74 + root.metrics.touch * 3 + root.metrics.cardGap * 2) + 48
-  readonly property real mapViewportBottom: Math.max(mapViewportTop, bottomPanel.y - 48)
+  readonly property real mapViewportTop: mapTopControls.y + mapTopControls.height + 36
+  readonly property real mapViewportBottom: Math.max(mapViewportTop, bottomPanel.y - 36)
   property var positionRows: []
   property string accuracyText: "-"
   property string guidanceDistance: ""
@@ -42,7 +42,7 @@ Item {
   property int doneCount: root.selected && root.selected.properties.done_count !== undefined ? Number(root.selected.properties.done_count) : 0
   property int totalCount: root.selected && root.selected.properties.plants ? root.selected.properties.plants.length : 0
   property int nearbyCount: root.plants.length
-  readonly property real formListMaxHeight: Math.max(60, Math.floor((Math.min(root.height * 0.4, 360) - 24) / 60) * 60 + 24)
+  readonly property real formListMaxHeight: Math.max(84, Math.min(204, Math.floor((root.height * 0.4 - 24) / 60) * 60 + 24))
   signal syncRequested()
   signal plantPickerRequested()
   signal actionRequested(string actionId, string layerId)
@@ -221,13 +221,13 @@ Item {
       Rectangle { objectName: 'formListFade'; visible: fieldFormList.visible && fieldFormList.contentHeight > fieldFormList.height + 1; x: 0; y: fieldFormList.height - 24; width: fieldFormList.width; height: 24; z: 2; gradient: Gradient { GradientStop { position: 0; color: Qt.rgba(graphite.night2.r, graphite.night2.g, graphite.night2.b, 0) } GradientStop { position: 1; color: graphite.night2 } } }
       }
       Button { objectName: 'primaryGuideButton'; visible: String(root.guide.primary || '').length > 0; width: parent.width; height: 52; text: root.guide.primary
-        enabled: Number(root.guide.state) !== 16 || (!root.guide.finishing && !root.guide.finishBlocked)
+        enabled: root.guide.primaryAction !== 'done' && !root.guide.finishing || (!root.guide.finishing && !root.guide.finishBlocked)
         background: Rectangle { radius: 26; color: graphite.leaf }
         contentItem: Text { text: parent.text; color: graphite.night; font.pixelSize: 15; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
         onClicked: root.actionRequested(String(root.guide.primaryAction || ''), '')
       }
       Row { visible: String(root.guide.secondary || '').length > 0 || !!root.guide.tertiaryAction; width: parent.width; spacing: 8
-      Button { objectName: 'finishDivisionButton'; visible: String(root.guide.secondary || '').length > 0; text: root.guide.secondary; height: 44; flat: true; width: root.guide.tertiaryAction ? (parent.width - 8) / 2 : parent.width
+      Button { objectName: 'finishDivisionButton'; enabled: root.guide.secondaryAction !== 'done' || !root.guide.finishBlocked; opacity: enabled ? 1 : 0.45; visible: String(root.guide.secondary || '').length > 0; text: root.guide.secondary; height: 44; flat: true; width: root.guide.tertiaryAction ? (parent.width - 8) / 2 : parent.width
         contentItem: Text { text: parent.text; color: graphite.leaf; font.pixelSize: 14; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
         onClicked: root.actionRequested(String(root.guide.secondaryAction || ''), '')
       }

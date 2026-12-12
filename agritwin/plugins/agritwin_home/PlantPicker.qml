@@ -15,7 +15,7 @@ Item {
   property bool gateOpen: false
   property bool reasonShown: false
   property int radarSize: 160
-  property real desiredHeight: reasonShown && chosen ? 250 : 300 + Math.min(plants.length * 60, 360)
+  readonly property real desiredHeight: sheetBody.implicitHeight
   readonly property bool outsideReasonMode: reasonShown && !!chosen
   signal plantSelected(var plant)
   signal recordAnyway(string reason)
@@ -33,10 +33,9 @@ Item {
   }
 
   Rectangle { anchors.fill: parent; color: graphite.night2; radius: 28; border.color: graphite.nightLine; clip: true }
-  Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 28; color: graphite.night2 }
   Flickable {
     id: sheet; objectName: 'plantPickerSheet'
-    anchors.fill: parent; contentWidth: width; contentHeight: sheetBody.implicitHeight + 40; clip: true; boundsBehavior: Flickable.StopAtBounds
+    anchors.fill: parent; contentWidth: width; contentHeight: sheetBody.implicitHeight; clip: true; boundsBehavior: Flickable.StopAtBounds
     Column {
       id: sheetBody; x: 20; width: parent.width - 40; topPadding: 20; bottomPadding: 20; spacing: 12
       Row {
@@ -89,8 +88,8 @@ Item {
       ListView {
         id: treeList; objectName: 'plantPickerTreeList'; width: parent.width
         visible: !root.outsideReasonMode
-        height: Math.min(contentHeight, Math.max(60, Math.min(360, root.height - 250)))
-        clip: true; spacing: 6; model: root.plants
+        height: contentHeight; interactive: false
+        clip: true; spacing: 6; model: (root.plants || []).slice(0, 5)
         delegate: Button {
           required property var modelData
           objectName: 'plantPickerTreeRow'

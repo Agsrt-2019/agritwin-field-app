@@ -94,7 +94,9 @@ function guideState(i) {
   var division = String(i.division || 'your division'), tree = String(i.tree || 'tree'), d = Number(i.distance), dir = String(i.direction || ''), acc = Number(i.accuracy), max = Number(i.maxAccuracy || 25);
   var m = d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km';
   var state, headline, line, primary = '', secondary = '', tertiary = '';
-  if (i.finish) { state=16; headline='Finish ' + division + '?'; line=i.finishBlocked?'Send saved records before finishing this division.':String(i.remaining || 0) + ' trees are not recorded'; primary=i.finishing?'Finishing…':'Yes, finish'; secondary='Keep working'; }
+  if (i.finish) { state=16; headline='Finish ' + division + '?'; line=i.finishBlocked?'Send saved records before finishing this division.':String(i.remaining || 0) + ' trees are not recorded'; primary=i.finishing?'Finishing…':'Yes, finish'; secondary='Keep working';
+    // Unrecorded trees left: a hurried press on the big button must not submit the division.
+    if (Number(i.remaining) > 0 && !i.finishing) { primary='Keep working'; secondary='Yes, finish'; } }
   else if (i.gpsLost && i.wasReady && !i.formOpen) { state=15; headline='GPS signal lost'; line='Waiting for signal'; }
   else if (i.left) { state=14; headline='You left ' + division; line='Recording is paused. ' + m + (dir ? ' ' + dir : ''); primary='Directions'; secondary='Show division'; }
   else if (!i.hasWork) { state=1; headline=i.allDone?'All your divisions are done':'No work assigned yet'; line='Your supervisor will assign your next division'; primary='Refresh'; }
