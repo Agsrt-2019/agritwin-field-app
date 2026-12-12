@@ -70,14 +70,14 @@ void QfLayerUtils::styleAgriTwinOverlay( QgsVectorLayer *layer, bool plants )
 
   if ( !plants )
   {
-    std::unique_ptr<QgsLineSymbol> symbol = QgsLineSymbol::createSimple( { { QStringLiteral( "line_color" ), QStringLiteral( "#66d58b" ) }, { QStringLiteral( "line_width" ), QStringLiteral( "0.53" ) }, { QStringLiteral( "line_width_unit" ), QStringLiteral( "MM" ) } );
+    std::unique_ptr<QgsLineSymbol> symbol = QgsLineSymbol::createSimple( { { QStringLiteral( "line_color" ), QStringLiteral( "#66d58b" ) }, { QStringLiteral( "line_width" ), QStringLiteral( "0.53" ) }, { QStringLiteral( "line_width_unit" ), QStringLiteral( "MM" ) } } );
     if ( symbol )
       layer->setRenderer( new QgsSingleSymbolRenderer( symbol.release() ) );
     return;
   }
 
   auto marker = []( const QString &fill, const QString &outline, const QString &width ) -> QgsSymbol * {
-    return QgsMarkerSymbol::createSimple( { { QStringLiteral( "name" ), QStringLiteral( "circle" ) }, { QStringLiteral( "size" ), QStringLiteral( "2.12" ) }, { QStringLiteral( "size_unit" ), QStringLiteral( "MM" ) }, { QStringLiteral( "color" ), fill }, { QStringLiteral( "outline_color" ), outline }, { QStringLiteral( "outline_width" ), width }, { QStringLiteral( "outline_width_unit" ), QStringLiteral( "MM" ) } ).release();
+    return QgsMarkerSymbol::createSimple( { { QStringLiteral( "name" ), QStringLiteral( "circle" ) }, { QStringLiteral( "size" ), QStringLiteral( "2.12" ) }, { QStringLiteral( "size_unit" ), QStringLiteral( "MM" ) }, { QStringLiteral( "color" ), fill }, { QStringLiteral( "outline_color" ), outline }, { QStringLiteral( "outline_width" ), width }, { QStringLiteral( "outline_width_unit" ), QStringLiteral( "MM" ) } } ).release();
   };
   QgsCategoryList categories;
   categories << QgsRendererCategory( QStringLiteral( "recorded" ), marker( QStringLiteral( "#66d58b" ), QStringLiteral( "#245d3a" ), QStringLiteral( "0.35" ) ), QStringLiteral( "Recorded" ) );
