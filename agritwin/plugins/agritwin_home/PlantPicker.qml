@@ -73,15 +73,18 @@ Item {
           onHeightChanged: requestPaint()
         }
         Repeater {
-          model: root.plants
+          model: (root.plants || []).length
           delegate: MouseArea {
-            required property var modelData
+            required property int index
+            property var modelData: (root.plants || [])[index] || ({})
+            property var pressedPlant: null
             width: 44; height: 44
             property var placement: FieldLogic.radarPlacement(modelData.distance_m, modelData.bearing || 0, 10, root.radarSize, 14)
             x: parent.width / 2 + placement.x - root.radarSize / 2 - width / 2
             y: parent.height / 2 + placement.y - root.radarSize / 2 - height / 2
             enabled: !modelData.done
-            onClicked: root.selectPlant(modelData)
+            onPressed: pressedPlant = modelData
+            onClicked: root.selectPlant(pressedPlant || modelData)
           }
         }
       }
@@ -89,9 +92,11 @@ Item {
         id: treeList; objectName: 'plantPickerTreeList'; width: parent.width
         visible: !root.outsideReasonMode
         height: contentHeight; interactive: false
-        clip: true; spacing: 6; model: (root.plants || []).slice(0, 5)
+        clip: true; spacing: 6; model: Math.min(5, (root.plants || []).length) // a count, so rows are not rebuilt under a finger when distances change
         delegate: Button {
-          required property var modelData
+          required property int index
+          property var modelData: (root.plants || [])[index] || ({})
+          property var pressedPlant: null // the list can reorder before the finger lifts
           objectName: 'plantPickerTreeRow'
           width: treeList.width; height: 60; enabled: !modelData.done; padding: 0
           background: Rectangle { radius: 18; color: modelData.done ? graphite.night3 : graphite.night; border.color: root.chosen && String(root.chosen.id) === String(modelData.id) ? graphite.leaf : graphite.nightLine }
@@ -104,7 +109,8 @@ Item {
             }
             Text { id: rowDistance; anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; width: 58; horizontalAlignment: Text.AlignRight; text: Number(modelData.distance_m) < 10 ? Number(modelData.distance_m).toFixed(1) + ' m' : Math.round(Number(modelData.distance_m)) + ' m'; color: graphite.nightInk; font.pixelSize: 14; font.bold: true; elide: Text.ElideRight }
           }
-          onClicked: root.selectPlant(modelData)
+          onPressed: pressedPlant = modelData
+          onClicked: root.selectPlant(pressedPlant || modelData)
         }
       }
       Column {

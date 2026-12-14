@@ -249,9 +249,9 @@ Item {
       }
       Rectangle { objectName: 'formListFade'; visible: fieldFormList.visible && fieldFormList.contentHeight > fieldFormList.height + 1; x: 0; y: fieldFormList.height - 24; width: fieldFormList.width; height: 24; z: 2; gradient: Gradient { GradientStop { position: 0; color: Qt.rgba(graphite.night2.r, graphite.night2.g, graphite.night2.b, 0) } GradientStop { position: 1; color: graphite.night2 } } }
       }
-      Button { objectName: 'primaryGuideButton'; visible: String(root.guide.primary || '').length > 0; width: parent.width; height: 52; text: root.guide.primary
+      Button { objectName: 'primaryGuideButton'; visible: String(root.guide.primary || '').length > 0; width: parent.width; height: 52; text: root.guide.primary; id: primaryGuideButton
         enabled: root.guide.primaryAction !== 'done' && !root.guide.finishing || (!root.guide.finishing && !root.guide.finishBlocked)
-        background: Rectangle { radius: 26; color: graphite.leaf }
+        background: Rectangle { radius: 26; color: primaryGuideButton.down ? Qt.darker(graphite.leaf, 1.2) : graphite.leaf }
         contentItem: Text { text: parent.text; color: graphite.night; font.pixelSize: 15; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
         onClicked: root.actionRequested(String(root.guide.primaryAction || ''), '')
       }
@@ -266,7 +266,7 @@ Item {
         onClicked: root.actionRequested(String(root.guide.tertiaryAction || ''), '')
       }
       }
-      Text { visible: root.fieldMessage.length > 0; text: root.fieldMessage; color: graphite.nightMuted; wrapMode: Text.Wrap; width: parent.width; font.pixelSize: 11 }
+      Text { objectName: 'fieldMessageText'; visible: root.fieldMessage.length > 0 && (root.guide.state !== 12 || root.fieldMessage.indexOf('Not sent') === 0); text: root.fieldMessage; color: graphite.nightMuted; wrapMode: Text.Wrap; width: parent.width; font.pixelSize: 11 }
     }
   }
   RoundButton { visible: root.guide.state === 6; z: 3; anchors.right: parent.right; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter; width: 48; height: 48; radius: 24; text: '◎'; onClicked: root.actionRequested('showMe', '') }

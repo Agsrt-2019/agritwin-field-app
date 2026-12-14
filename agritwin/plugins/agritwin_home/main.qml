@@ -145,6 +145,8 @@ Item {
       if (drawer.featureForm) drawer.featureForm.forceActiveFocus();
     }
   }
+  Timer { id: guideRefresh; interval: 50; repeat: false; onTriggered: plugin.evaluateFieldState() }
+  Timer { interval: 1000; repeat: true; running: plugin.screen === 'field' && !plugin.isFeatureFormOpen(); onTriggered: plugin.evaluateFieldState() }
   Timer { id: formOpenDebounce; interval: 1000; repeat: false; onTriggered: if (!plugin.isFeatureFormOpen()) plugin.formOpening = false }
 
   Component.onCompleted: {
@@ -576,6 +578,7 @@ Item {
     updateFieldLayers();
     if (isFieldProjectLoaded()) drawDivisionLayers(false);
     showChosenPlant();
+    refreshGuideSoon();
   }
   function isFeatureFormOpen() {
     var drawer = iface.findItemByObjectName('overlayFeatureFormDrawer');
@@ -759,7 +762,10 @@ Item {
     case 'keepWorking': finishRequested = false; evaluateFieldState(); break;
     default: if (id.indexOf('openForm:') === 0) requestPlantForm(chosenPlant, '', id.slice(9));
     }
+    refreshGuideSoon();
   }
+  // The card must answer a press or a new position at once, not at the next timer tick.
+  function refreshGuideSoon() { if (screen === 'field') guideRefresh.start(); }
   function fitFieldView(toDivision) {
     var canvas = iface.mapCanvas(); if (!canvas || !canvas.mapSettings) return;
     var mapSettings = canvas.mapSettings, points = [];
