@@ -269,7 +269,6 @@ Item {
       Text { objectName: 'fieldMessageText'; visible: root.fieldMessage.length > 0 && (root.guide.state !== 12 || root.fieldMessage.indexOf('Not sent') === 0); text: root.fieldMessage; color: graphite.nightMuted; wrapMode: Text.Wrap; width: parent.width; font.pixelSize: 11 }
     }
   }
-  RoundButton { visible: root.guide.state === 6; z: 3; anchors.right: parent.right; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter; width: 48; height: 48; radius: 24; text: '◎'; onClicked: root.actionRequested('showMe', '') }
   Rectangle { anchors.fill: parent; color: "#80000000"; visible: picker.visible; z: 20; MouseArea { anchors.fill: parent; onClicked: root.pickerOpen = false } }
   PlantPicker { id: picker; objectName: 'plantPicker'; z: 21; anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: 20; anchors.rightMargin: 20; anchors.bottom: parent.bottom; anchors.bottomMargin: root.safeBottom + 20; height: Math.min(parent.height * 0.8, picker.desiredHeight); visible: root.pickerOpen; graphite: root.graphite; plants: root.plants; chosen: root.chosenPlant; gateOpen: root.plantGateOpen; currentFix: root.currentFix; formLayers: root.formLayers; safeTop: root.safeTop; safeBottom: root.safeBottom; reasonShown: root.pickerReasonShown
     onClosed: root.pickerOpen = false
