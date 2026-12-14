@@ -104,6 +104,10 @@ Item {
   property double lastReadingAt: 0
   property var fieldQueue: []
   property bool fieldSending: false
+  property double fieldSendingSince: 0
+  property int sendTicket: 0
+  property double finishSince: 0
+  property int finishTicket: 0
   property bool fieldOnline: false
   property var donePlants: ({})
   property string lastFixKey: ''
@@ -132,6 +136,14 @@ Item {
   Timer { interval: 3000; repeat: true; running: plugin.screen === 'today' && !!plugin.fieldScope && !!plugin.activeDivision; onTriggered: plugin.evaluateFieldState() }
   Timer { interval: 3000; repeat: true; running: plugin.screen === 'field'; onTriggered: plugin.captureCurrentPosition() }
   Timer { interval: 10000; repeat: true; running: plugin.screen === 'field'; onTriggered: { plugin.persistQueue(); if (plugin.fieldReady) { if (plugin.autoSend) plugin.uploadPositions(); plugin.fetchMyPath(); } else plugin.sendWhereabouts(); plugin.ensureAutoPush(); if (plugin.autoSend && plugin.refreshUnsentRecords() && !plugin.isFeatureFormOpen()) plugin.pushNow(); if (Date.now() - plugin.fieldScopeCheckedAt > 120000) plugin.loadFieldScope(); } }
+  // On a weak signal a request can hang for ever. Give up after 45 s so the worker can try again.
+  Timer {
+    interval: 3000; repeat: true; running: plugin.fieldSending || plugin.finishInFlight
+    onTriggered: {
+      if (plugin.fieldSending && Date.now() - plugin.fieldSendingSince > 45000) { plugin.sendTicket++; plugin.fieldSending = false; plugin.fieldOnline = false; }
+      if (plugin.finishInFlight && Date.now() - plugin.finishSince > 45000) { plugin.finishTicket++; plugin.finishFailed('No answer. Check your connection and try again.'); }
+    }
+  }
   Timer { interval: 60000; repeat: true; running: plugin.visible && plugin.screen === 'today'; onTriggered: plugin.loadToday(false) }
   Timer { id: cloudLoginTimeout; interval: 30000; repeat: false; onTriggered: { if (plugin.cloudLoginAttemptInFlight) { plugin.cloudLoginAttemptInFlight = false; plugin.cloudLoginError = 'No connection'; plugin.mapDownloadError = plugin.cloudLoginError; if (plugin.cloudConnection && typeof plugin.cloudConnection.cancelLogin === 'function') plugin.cloudConnection.cancelLogin(); } } }
   // Android's back key reaches the form only while the form has focus, so ask once the panel has slid in.
@@ -394,17 +406,22 @@ Item {
     var project = cloudProjectsModel.findProject(id);
     if (project && project.localPath) {
       var isLoaded = String(cloudProjectsModel.currentProjectId || '') === id;
+      var previousProject = fieldProjectId;
+      if (previousProject && previousProject !== id) persistQueue();
+      if (previousProject !== id || !activeDivision || String((activeDivision.properties || {}).assignment || '') !== selectedAssignment) resetDivisionChoice();
       if (!isLoaded) {
         clearFieldLayers();
         iface.loadFile(project.localPath, project.name);
       }
       fieldProjectId = id;
-      if (String(cloudProjectsModel.currentProjectId || '') !== id || !fieldQueue.length) {
+      if (previousProject !== id || !fieldQueue.length) {
         try { fieldQueue = JSON.parse(String(settings.value(fieldQueueKey(id), '[]') || '[]')); } catch (e) { fieldQueue = []; }
         lastFixKey = String(settings.value(fieldCursorKey(id), '') || '');
       }
       activeDivision = null;
-      try { fieldScope = JSON.parse(String(settings.value('agritwin/field_scope/' + id, 'null') || 'null')); } catch (e) { fieldScope = null; }
+      try { fieldScope = JSON.parse(String(settings.value(fieldScopeKey(id), '') || settings.value('agritwin/field_scope/' + id, 'null') || 'null')); } catch (e) { fieldScope = null; }
+      if (fieldScope && cloudConnection && cloudConnection.username && String(fieldScope.username || '').toLowerCase() !== String(cloudConnection.username).toLowerCase()) fieldScope = null;
+      loadPlantsDone(id, null);
       if (fieldScope) activeDivision = FieldLogic.scopeFeatureForAssignment(fieldScope, selectedAssignment);
       screen = 'field';
       fieldNewWork = newAssignmentKeys.indexOf(String(division.assignment || division.key || '') + '|' + String(division.badge || 'To do')) >= 0 || newAssignmentKeys.some(function (key) { return key.indexOf(String(division.assignment || division.key || '') + '|') === 0; });
@@ -431,6 +448,23 @@ Item {
 
   function mobileLive(name) { return apiRoot + name; }
   function fieldQueueKey(projectId) { return 'agritwin/field_queue/' + projectId + '/' + encodeURIComponent(username); }
+  function plantsDoneKey(projectId) { return 'agritwin/plants_done/' + projectId + '/' + encodeURIComponent(username); }
+  function fieldScopeKey(projectId) { return 'agritwin/field_scope/' + projectId + '/' + encodeURIComponent(username); }
+  // Recorded trees belong to one worker and one visit, and must survive a restart without internet.
+  function loadPlantsDone(projectId, visitKey) {
+    var key = plantsDoneKey(projectId);
+    if (visitKey !== null && String(settings.value(key + '/visit', '') || '') !== visitKey) {
+      settings.setValue(key, '{}'); settings.setValue(key + '/visit', visitKey);
+    }
+    try { donePlants = JSON.parse(String(settings.value(key, '{}') || '{}')) || ({}); } catch (e) { donePlants = ({}); }
+  }
+  // Nothing chosen or typed for one division may carry over to another.
+  function resetDivisionChoice() {
+    clearRecordedState();
+    chosenPlant = null; nearbyPlants = []; outsideReason = ''; finishRequested = false;
+    fieldReady = false; fieldLeft = false; leaveFixes = 0; leaveSince = 0;
+    if (divisionScreen) { divisionScreen.pickerOpen = false; divisionScreen.pickerReasonShown = false; divisionScreen.formListOpen = false; divisionScreen.plantGateOpen = false; }
+  }
   function fieldCursorKey(projectId) { return 'agritwin/field_fix_cursor/' + projectId + '/' + encodeURIComponent(username); }
   function messageOf(payload) { return payload && payload.message !== undefined ? payload.message : payload; }
   function loadFieldConfig() {
@@ -442,7 +476,16 @@ Item {
   function loadFieldScope() {
     if (!fieldProjectId || !token) return;
     fieldScopeCheckedAt = Date.now();
-    Api.postJson(mobileLive('app_scope'), { project_id: fieldProjectId }, token, function (status, payload) {
+    var askedFor = fieldProjectId, askedBy = username;
+    Api.postJson(mobileLive('app_scope'), { project_id: askedFor }, token, function (status, payload, text) {
+      if (askedFor !== fieldProjectId || askedBy !== username) return;
+      if (status === 417 && String(text || '').indexOf('not open for you') >= 0) {
+        // Finished, or taken back by the supervisor: the phone is online and there is nothing left to record here.
+        fieldOnline = true; fieldMessage = '';
+        if (fieldScope) { fieldScope = Object.assign({}, fieldScope, { divisions: [] }); settings.setValue(fieldScopeKey(askedFor), JSON.stringify(fieldScope)); }
+        evaluateFieldState();
+        return;
+      }
       if (status !== 200) { fieldOnline = false; fieldMessage = 'Offline. Your cached work is ready.'; return; }
       fieldScope = messageOf(payload) || null;
       var cloudUser = cloudConnection ? String(cloudConnection.username || username || '') : String(username || '');
@@ -453,15 +496,10 @@ Item {
       }
       fieldScopeFresh = true;
       fieldOnline = true;
-      settings.setValue('agritwin/field_scope/' + fieldProjectId, JSON.stringify(fieldScope));
+      settings.setValue(fieldScopeKey(fieldProjectId), JSON.stringify(fieldScope));
       activeDivision = FieldLogic.scopeFeatureForAssignment(fieldScope, selectedAssignment);
       var visitKey = String(fieldScope && fieldScope.tracks_since || '');
-      var doneKey = 'agritwin/plants_done/' + fieldProjectId;
-      if (String(settings.value(doneKey + '/visit', '') || '') !== visitKey) {
-        donePlants = ({}); settings.setValue(doneKey, '{}'); settings.setValue(doneKey + '/visit', visitKey);
-      } else {
-        try { donePlants = JSON.parse(String(settings.value(doneKey, '{}') || '{}')); } catch (e) { donePlants = ({}); }
-      }
+      loadPlantsDone(fieldProjectId, visitKey);
       (fieldScope.divisions || []).forEach(function (feature) {
         var props = feature.properties || {}, progress = FieldLogic.plantsProgress(feature, donePlants);
         if (!progress) return;
@@ -534,7 +572,11 @@ Item {
     var loc = locValid ? { lat:Number(bestRecentFix.lat), lon:Number(bestRecentFix.lon) } : null;
     currentFix = loc;
     var pick = FieldLogic.pickDivision(fieldScope.divisions, selectedAssignment, activeDivision, loc);
-    if (pick !== activeDivision) { clearRecordedState(); activeDivision = pick; }
+    if (pick !== activeDivision && !(activeDivision && isFeatureFormOpen())) {
+      if (String(((activeDivision || {}).properties || {}).assignment || '') !== String(((pick || {}).properties || {}).assignment || '')) resetDivisionChoice();
+      else clearRecordedState();
+      activeDivision = pick;
+    }
     if (!activeDivision) { fieldReady = false; fieldGuide = FieldLogic.guideState({ hasWork: false, allDone: true }); updateFieldLayers(); return; }
     refreshUnsentRecords();
     var rows = formChoices(); if (JSON.stringify(rows) !== JSON.stringify(formRows)) formRows = rows;
@@ -803,20 +845,48 @@ Item {
     mapSettings.setExtentFromPoints([GeometryUtils.point(view.minX, view.minY), GeometryUtils.point(view.maxX, view.maxY)], 0, false);
   }
   function resetSessionState(clearField) {
-    downloadsStarted = false; downloadIds = []; downloadIndex = 0; downloadInFlight = ''; pendingOpenProject = ''; selectedAssignment = ''; activeDivision = null; fieldScope = null; fieldScopeFresh = false; fieldProjectId = ''; divisions = []; todayData = ({}); donePlants = ({}); returnedRecords = []; updatedAt = ''; todayError = ''; todayLoading = false; mapDownloadError = ''; downloadProgress = ({}); chosenPlant = null; nearbyPlants = []; currentFix = null; bestRecentFix = null; fieldReady = false; fieldSending = false; fieldMessage = ''; lastFixKey = ''; outsideReason = ''; returnedRecords = []; lastPositionEntry = ''; positionActivationAttempted = false;
+    downloadsStarted = false; downloadIds = []; downloadIndex = 0; downloadInFlight = ''; pendingOpenProject = ''; selectedAssignment = ''; activeDivision = null; fieldScope = null; fieldScopeFresh = false; fieldProjectId = ''; divisions = []; todayData = ({}); donePlants = ({}); returnedRecords = []; updatedAt = ''; todayError = ''; todayLoading = false; mapDownloadError = ''; downloadProgress = ({}); chosenPlant = null; nearbyPlants = []; currentFix = null; bestRecentFix = null; fieldReady = false; fieldSending = false; fieldMessage = ''; lastFixKey = ''; outsideReason = ''; lastPositionEntry = ''; finishRequested = false; finishInFlight = false; fieldLeft = false; leaveFixes = 0; leaveSince = 0; fieldNewWork = false; clearRecordedState(); positionActivationAttempted = false;
     fieldQueue = [];
     clearFieldLayers();
   }
   function finishDivision(division) {
     if (!division || !fieldProjectId || finishInFlight) return;
     if (projectHasPendingChanges()) { fieldMessage = 'Send saved records before finishing this division.'; finishRequested = true; evaluateFieldState(); return; }
-    finishInFlight = true;
-    var props = division.properties || {};
-    Api.postJson(mobileLive('app_finish_division'), { project_id: fieldProjectId, division_id: props.division_id }, token, function (status, payload) {
-      finishInFlight = false;
-      if (status === 200) { finishRequested = false; fieldMessage = 'Division submitted. Thank you for completing this work.'; loadFieldScope(); }
-      else { finishRequested = true; fieldMessage = String(payload && (payload.error || payload.message) || 'Could not finish this division. Check your connection and try again.'); }
+    finishInFlight = true; finishSince = Date.now();
+    var props = division.properties || {}, job = { ticket: ++finishTicket, project: fieldProjectId, worker: username, division: props.division_id, assignment: String(props.assignment || '') };
+    sendPositionsThenFinish(job);
+  }
+  function finishFailed(text) { finishInFlight = false; finishRequested = true; fieldMessage = text; evaluateFieldState(); }
+  // The server stops taking positions for a division once it is finished, so the walked path goes first.
+  function sendPositionsThenFinish(job) {
+    if (job.ticket !== finishTicket || job.project !== fieldProjectId || job.worker !== username) return;
+    finishSince = Date.now();
+    if (!fieldQueue.length) { submitFinish(job); return; }
+    var batch = fieldQueue.slice(0, 500);
+    Api.postJson(mobileLive('app_ingest'), { project_id: job.project, points: batch }, token, function (status) {
+      if (status === 200) { settlePositions(job.project, job.worker, batch); sendPositionsThenFinish(job); }
+      else if (job.ticket === finishTicket) finishFailed('Could not finish this division. Check your connection and try again.');
     });
+  }
+  function submitFinish(job) {
+    Api.postJson(mobileLive('app_finish_division'), { project_id: job.project, division_id: job.division }, token, function (status, payload) {
+      if (job.project !== fieldProjectId || job.worker !== username) return;
+      if (status === 200) { finishTicket++; finishInFlight = false; divisionFinished(job); }
+      else if (job.ticket === finishTicket) finishFailed(status === 417 ? 'This division is no longer open for you. Refresh Today to see your work.' : 'Could not finish this division. Check your connection and try again.');
+    });
+  }
+  function divisionFinished(job) {
+    var name = String((divisions.filter(function (row) { return String(row.assignment || row.key || '') === job.assignment; })[0] || {}).title || 'Division').replace(/\s*\([^)]*\)/g, '');
+    if (fieldScope) {
+      fieldScope = Object.assign({}, fieldScope, { divisions: (fieldScope.divisions || []).filter(function (feature) { return String((feature.properties || {}).assignment || '') !== job.assignment; }) });
+      settings.setValue(fieldScopeKey(job.project), JSON.stringify(fieldScope));
+    }
+    resetDivisionChoice();
+    activeDivision = null; selectedAssignment = ''; fieldMessage = '';
+    fieldGuide = FieldLogic.guideState({ hasWork: false });
+    clearFieldLayers();
+    navigateTo('today');
+    try { iface.mainWindow().displayToast(name + ' is finished. Thank you.'); } catch (e) {}
   }
   function loadSentBack() {
     if (!fieldProjectId) return;
@@ -879,7 +949,7 @@ Item {
     if (chosenPlant) {
       fieldJustRecorded = true;
       donePlants[chosenPlant.id] = true;
-      settings.setValue('agritwin/plants_done/' + fieldProjectId, JSON.stringify(donePlants));
+      settings.setValue(plantsDoneKey(fieldProjectId), JSON.stringify(donePlants));
       fieldMessage = isFieldOffline() ? 'Saved on this phone' : 'Sending';
       if (currentFix && activeDivision) {
         var next = FieldLogic.nextPlant(activeDivision.properties.plants || [], chosenPlant.id, donePlants, currentFix.lat, currentFix.lon);
@@ -924,15 +994,24 @@ Item {
     var project = cloudProjectsModel && cloudProjectsModel.currentProject;
     if (project) { try { project.push(false); } catch (e) {} }
   }
+  function pointKey(point) { return [point.t, point.lat, point.lon].join(','); }
+  // Takes sent points off the queue they came from, even when the worker has opened another map meanwhile.
+  function settlePositions(projectId, worker, batch) {
+    var sent = ({}); batch.forEach(function (point) { sent[pointKey(point)] = true; });
+    function unsent(point) { return !sent[pointKey(point)]; }
+    if (projectId === fieldProjectId && worker === username) { fieldQueue = fieldQueue.filter(unsent); persistQueue(); return; }
+    var key = 'agritwin/field_queue/' + projectId + '/' + encodeURIComponent(worker), stored = [];
+    try { stored = JSON.parse(String(settings.value(key, '[]') || '[]')); } catch (e) { stored = []; }
+    settings.setValue(key, JSON.stringify(stored.filter(unsent)));
+  }
   function uploadPositions() {
     if (!fieldProjectId || !fieldQueue.length || fieldSending) return;
-    var batch = fieldQueue.slice(0, 500);
-    fieldSending = true;
-    Api.postJson(mobileLive('app_ingest'), { project_id: fieldProjectId, points: batch }, token, function (status, payload) {
-      fieldSending = false;
-      fieldQueue = FieldLogic.flushBatch(fieldQueue, status === 200);
-      fieldOnline = status === 200;
-      persistQueue();
+    var batch = fieldQueue.slice(0, 500), projectId = fieldProjectId, worker = username, ticket = ++sendTicket;
+    fieldSending = true; fieldSendingSince = Date.now();
+    Api.postJson(mobileLive('app_ingest'), { project_id: projectId, points: batch }, token, function (status, payload) {
+      if (ticket === sendTicket) fieldSending = false;
+      if (projectId === fieldProjectId && worker === username) fieldOnline = status === 200;
+      if (status === 200) settlePositions(projectId, worker, batch); else persistQueue();
     });
   }
   function fetchMyPath() {
@@ -958,14 +1037,17 @@ Item {
     if (!point || !isFinite(point.lat) || !isFinite(point.lon)) return;
     Qt.openUrlExternally('https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=' + Number(point.lat).toFixed(6) + ',' + Number(point.lon).toFixed(6));
   }
+  function isActiveDivision(division) {
+    var assignment = String(division && (division.assignment || division.key) || '');
+    return !division || (!!activeDivision && String((activeDivision.properties || {}).assignment || '') === assignment);
+  }
   function selectTodayDivision(division) {
-    if (fieldGuide.state === 6 || fieldGuide.state === 9 || fieldGuide.state === 14) {
-      if (division) { activeDivision = FieldLogic.scopeFeatureForAssignment(fieldScope, division.assignment || division.key) || activeDivision; selectedAssignment = String(division.assignment || division.key || selectedAssignment); }
+    if (isActiveDivision(division) && (fieldGuide.state === 6 || fieldGuide.state === 9 || fieldGuide.state === 14)) {
       clearRecordedState(); screen = 'field'; visible = true; activatePositioning('field'); evaluateFieldState();
     } else openDivision(division);
   }
   function navigateTodayDivision(division) {
-    if (division) { activeDivision = FieldLogic.scopeFeatureForAssignment(fieldScope, division.assignment || division.key) || activeDivision; selectedAssignment = String(division.assignment || division.key || selectedAssignment); }
+    if (division && !isActiveDivision(division)) { openDivision(division); return; }
     openFieldDirections();
   }
   function openSync() {
@@ -1108,7 +1190,7 @@ Item {
     onPlantSelected: plant => plugin.pickPlant(plant)
     onMarkerTapped: plant => plugin.pickPlant(plant)
     onFormRequested: (plant, reason, layerId) => plugin.requestPlantForm(plant, reason, layerId)
-    onDivisionSelected: division => { plugin.clearRecordedState(); plugin.activeDivision = division; plugin.selectedAssignment = String((division.properties || {}).assignment || ''); plugin.chosenPlant = null; plugin.outsideReason = ''; divisionScreen.plantGateOpen = !(division.properties.plants || []).length; plugin.ensureDivisionOverlay(); plugin.updateFieldLayers(); }
+    onDivisionSelected: division => { plugin.clearRecordedState(); plugin.activeDivision = division; plugin.selectedAssignment = String((division.properties || {}).assignment || ''); plugin.resetDivisionChoice(); divisionScreen.plantGateOpen = !(division.properties.plants || []).length; plugin.ensureDivisionOverlay(); plugin.updateFieldLayers(); }
     onFinishRequested: division => plugin.finishDivision(division)
     onDirectionsRequested: plugin.openFieldDirections()
     onNextTreeRequested: plugin.advanceToNextTree()
