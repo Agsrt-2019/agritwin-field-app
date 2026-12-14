@@ -50,6 +50,11 @@ function evaluateReadiness(state, fix, distance, rules) {
   return { ready: false, reasonCode: accuracy > maxAccuracy ? 'gps_improve' : 'walk' };
 }
 
+// True when no new position has arrived for 20 seconds.
+function readingIsStale(lastReadingAt, nowMs) {
+  return Number(nowMs) - Number(lastReadingAt) > 20000;
+}
+
 function selectBestRecentFix(previous, current, nowMs, windowMs) {
   var window = Number(windowMs) || 10000, now = Number(nowMs) || Date.now();
   var oldValid = previous && previous.valid && isFinite(Number(previous.accuracy)) && now - Number(previous.time) >= 0 && now - Number(previous.time) <= window;
@@ -103,7 +108,7 @@ function guideState(i) {
   else if (i.newWork) { state=2; headline=(i.sentBack?'Sent back: ':'New work: ') + division; line=i.sentBack?'Your supervisor asked for changes':String(i.due || ''); primary='Start'; secondary='Later'; }
   else if (i.loading) { state=3; headline='Preparing ' + division; line=String(i.download || 'Downloading map'); secondary=i.failed?'Retry':''; }
   else if (i.locationOff) { state=4; headline='Turn on location'; line='AgriTwin needs your location to guide you to your division'; primary='Allow location'; }
-  else if (!i.fix) { state=5; headline='Finding your location'; line='Stand in the open for a clear signal'; secondary='Show division'; }
+  else if (!i.fix) { state=5; headline='Finding your location'; line='Check that Location is on in your phone, then stand in the open'; secondary='Show division'; }
   else if (!i.arrived && i.almost && d >= 0 && d <= Number(i.nearMeters === undefined ? 50 : i.nearMeters)) { state=7; headline='You are at ' + division; line='±' + Math.round(acc) + ' m now, ±' + Math.round(max) + ' m needed'; }
   else if (!i.arrived) { state=6; headline='Go to ' + division; line=(i.almost ? 'About ' : '') + m + (dir ? ' ' + dir : '') + '\n' + (i.almost ? 'GPS is weak, ±' + Math.round(acc) + ' m' : 'Recording opens when you arrive'); primary='Directions'; secondary='Show division'; }
   else if (i.formOpen) { state=11; headline='QField form'; line=''; }

@@ -11,7 +11,7 @@ Rules always come from the server (live values now: near_meters 10, leave_meters
 | 2 | New work | assignment or sent-back not seen before | New work: Cluster 2 | Due 31 Dec, 144 plants, 900 m NE | Start | Later. Sent back: "Sent back: Cluster 2", "Your supervisor asked for changes" |
 | 3 | Getting ready | map or work details loading | Preparing Cluster 2 | Downloading map 42% | none | Retry on failure |
 | 4 | Location off | permission or GPS off | Turn on location | AgriTwin needs your location to guide you to your division | Allow location | |
-| 5 | Waiting for GPS | no fix | Finding your location | Stand in the open for a clear signal | none | Show division |
+| 5 | Waiting for GPS | no fix | Finding your location | Check that Location is on in your phone, then stand in the open | none | Show division |
 | 6 | Go there | farther than near_meters | Go to Cluster 2 | 1.2 km north-east; Recording opens when you arrive | Directions | Show division / Show me |
 | 7 | Almost there | within near_meters, accuracy worse than limit | You are at Cluster 2 | Improving GPS: ±40 m, needs ±25 m | none | |
 | 8 | Arrived, choose a tree | ready, plants, none chosen | Choose a tree | 142 of 144 left, nearest B01-P0017, 8 m | Go to nearest tree | tap a tree on the map; I'm done |

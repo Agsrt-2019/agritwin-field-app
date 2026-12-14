@@ -12,7 +12,7 @@ Item {
   property var divisions: []
   property var selected: null
   property bool ready: false
-  property var guide: ({ state: 5, headline: 'Finding your location', line: 'Stand in the open for a clear signal', primary: '', secondary: '', canRecord: false })
+  property var guide: ({ state: 5, headline: 'Finding your location', line: 'Check that Location is on in your phone, then stand in the open', primary: '', secondary: '', canRecord: false })
   property string statusText: 'Waiting for GPS…'
   property var plants: []
   property var mapPlants: []
@@ -119,11 +119,11 @@ Item {
         else {var p=g.plants[0];c.beginPath();c.arc(g.x,g.y,5,0,Math.PI*2);c.fillStyle=p.done?'#2d854e':'#ffffff';c.fill();c.strokeStyle='#173423';c.lineWidth=2;c.stroke();c.beginPath();c.arc(g.x,g.y,7,0,Math.PI*2);c.strokeStyle='#ffffff';c.lineWidth=2;c.stroke();}
       });
       var loc=root.currentFix, target=null;
-      if(root.chosenPlant) target=point(root.chosenPlant.lat,root.chosenPlant.lon);
+      if(root.chosenPlant && root.guide.state!==14) target=point(root.chosenPlant.lat,root.chosenPlant.lon);
       else if(loc && geometry) { var edge=FieldLogic.distanceToDivision(feature,loc.lat,loc.lon); target=point(edge.lat,edge.lon); }
       if(loc) { var worker=point(loc.lat,loc.lon); var info=root.positionSource && root.positionSource.positionInformation, unitsPerPixel=Number(ms.mapUnitsPerPixel), crs=ms.destinationCrs, authid=crs && typeof crs.authid==='function' ? crs.authid() : crs && crs.authid ? crs.authid : crs, geographic=String(authid).indexOf('4326')>=0, acc=info && info.haccValid && unitsPerPixel>0 ? Number(info.hacc)/(unitsPerPixel*(geographic?111320:1)) : 0;
         if(acc>6){c.beginPath();c.arc(worker.x,worker.y,acc,0,Math.PI*2);c.fillStyle='rgba(35,105,170,0.10)';c.fill();}
-        var insideTarget=root.chosenPlant ? Number(root.chosenPlant.distance_m||0)<=Number(root.chosenPlant.radius_m||0) : !!(geometry && FieldLogic.distanceToDivision(feature,loc.lat,loc.lon).d<=0);
+        var insideTarget=root.chosenPlant && root.guide.state!==14 ? Number(root.chosenPlant.distance_m||0)<=Number(root.chosenPlant.radius_m||0) : !!(geometry && FieldLogic.distanceToDivision(feature,loc.lat,loc.lon).d<=0);
         if(target && target.x>-100 && labelText && Math.hypot(target.x-worker.x,target.y-worker.y)>=90 && !insideTarget) { c.beginPath(); c.setLineDash([7,6]); c.moveTo(worker.x,worker.y); c.lineTo(target.x,target.y); c.strokeStyle='#ffffff'; c.lineWidth=5; c.stroke(); c.strokeStyle='#1769aa'; c.lineWidth=2.5; c.stroke(); c.setLineDash([]); labelWidth=Math.min(230,c.measureText(labelText).width+20); var ratio=Math.min(0.82,Math.max(0.5,(32+labelWidth/2)/Math.max(1,Math.hypot(target.x-worker.x,target.y-worker.y)))); labelPoint=Qt.point(worker.x+(target.x-worker.x)*ratio,worker.y+(target.y-worker.y)*ratio); }
         c.beginPath(); c.arc(worker.x,worker.y,6,0,Math.PI*2); c.fillStyle='#1769aa'; c.fill(); c.strokeStyle='white'; c.lineWidth=2; c.stroke();
         if(labelPoint){c.beginPath();c.arc(labelPoint.x-labelWidth/2+13,labelPoint.y,13,Math.PI/2,Math.PI*1.5);c.arc(labelPoint.x+labelWidth/2-13,labelPoint.y,13,-Math.PI/2,Math.PI/2);c.closePath();c.fillStyle='#14221b';c.fill();c.fillStyle='white';c.font='bold 12px sans-serif';c.textAlign='center';c.fillText(labelText,labelPoint.x,labelPoint.y+4);}
@@ -153,8 +153,37 @@ Item {
   }
   onMapPlantsChanged: rebuildMarkerClusters()
   onMapSettingsChanged: rebuildMarkerClusters()
-  Dialog { id: treeChooser; title:'Which tree?'; modal:true; standardButtons:Dialog.Cancel; width:Math.min(root.width-32,340)
-    contentItem: ListView { implicitHeight:Math.min(contentHeight,320); model:root.clusterChoice; delegate:Button { required property var modelData; width:treeChooser.width-40;height:48;text:String(modelData.id);onClicked:{treeChooser.close();root.markerTapped(modelData)} } }
+  Dialog {
+    id: treeChooser; objectName: 'treeChooser'; modal: true; parent: Overlay.overlay; anchors.centerIn: parent; padding: 20; topPadding: 16
+    width: Math.min(root.width - 40, 360)
+    background: Rectangle { color: root.graphite.night2; radius: 28; border.color: root.graphite.nightLine }
+    contentItem: Column {
+      spacing: 12
+      Column {
+        width: parent.width; spacing: 2
+        Text { text: 'Which tree?'; color: root.graphite.nightInk; font.pixelSize: 22; font.bold: true; width: parent.width; elide: Text.ElideRight }
+        Text { text: root.clusterChoice.length + ' trees close together'; color: root.graphite.nightMuted; font.pixelSize: 13; width: parent.width; elide: Text.ElideRight }
+      }
+      ListView {
+        width: parent.width; height: Math.min(contentHeight, Math.max(120, root.height * 0.5)); clip: true; spacing: 8; model: root.clusterChoice; boundsBehavior: Flickable.StopAtBounds
+        delegate: Button {
+          id: treeRow; required property var modelData
+          width: ListView.view.width; height: 52; enabled: !modelData.done; padding: 0
+          Accessible.name: String(modelData.id)
+          onClicked: { treeChooser.close(); root.markerTapped(modelData); }
+          background: Rectangle { radius: 18; color: treeRow.modelData.done ? root.graphite.night3 : treeRow.pressed ? root.graphite.night3 : root.graphite.night; border.color: root.graphite.nightLine }
+          contentItem: Item {
+            Text { anchors.left: parent.left; anchors.leftMargin: 18; anchors.verticalCenter: parent.verticalCenter; text: String(treeRow.modelData.id).replace(/^[^-]+-/, ''); color: root.graphite.nightInk; font.pixelSize: 15; font.bold: true }
+            Text { anchors.right: parent.right; anchors.rightMargin: 18; anchors.verticalCenter: parent.verticalCenter; visible: !!treeRow.modelData.done; text: 'Recorded'; color: root.graphite.nightMuted; font.pixelSize: 13 }
+          }
+        }
+      }
+      Button {
+        width: parent.width; height: 44; padding: 0; onClicked: treeChooser.close()
+        background: Item {}
+        contentItem: Text { text: 'Cancel'; color: root.graphite.leaf; font.pixelSize: 15; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+      }
+    }
   }
   Column {
     id: mapTopControls

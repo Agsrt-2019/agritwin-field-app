@@ -112,7 +112,7 @@ Item {
         Text { text: 'Tell us why you cannot reach it'; color: graphite.nightMuted; font.pixelSize: 13; wrapMode: Text.Wrap; width: parent.width }
         TextField {
           id: reason; objectName: 'outsideReasonField'; width: parent.width; height: 48; leftPadding: 14
-          placeholderText: 'Reason (at least 3 characters)'; color: graphite.nightInk
+          placeholderText: 'Reason (at least 3 characters)'; color: graphite.nightInk; placeholderTextColor: graphite.nightMuted
           background: Rectangle { radius: 14; color: graphite.night; border.color: graphite.nightLine }
           onActiveFocusChanged: if (activeFocus) Qt.callLater(function () { sheet.contentY = Math.max(0, sheet.contentHeight - sheet.height); })
         }

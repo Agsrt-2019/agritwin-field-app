@@ -93,13 +93,15 @@ Item {
   property int leaveFixes: 0
   property double leaveSince: 0
   property bool fieldLeft: false
-  property var fieldGuide: ({ state: 5, headline: 'Finding your location', line: 'Stand in the open for a clear signal', primary: '', secondary: '', canRecord: false })
+  property var fieldGuide: ({ state: 5, headline: 'Finding your location', line: 'Check that Location is on in your phone, then stand in the open', primary: '', secondary: '', canRecord: false })
   property string fieldStatus: 'Waiting for GPS…'
   property var activeDivision: null
   property var nearbyPlants: []
   property var chosenPlant: null
   property var currentFix: null
   property var bestRecentFix: null
+  property string lastReadingKey: ''
+  property double lastReadingAt: 0
   property var fieldQueue: []
   property bool fieldSending: false
   property bool fieldOnline: false
@@ -132,6 +134,17 @@ Item {
   Timer { interval: 10000; repeat: true; running: plugin.screen === 'field'; onTriggered: { plugin.persistQueue(); if (plugin.fieldGuide.canRecord) { if (plugin.autoSend) plugin.uploadPositions(); plugin.fetchMyPath(); } else plugin.sendWhereabouts(); plugin.ensureAutoPush(); if (plugin.autoSend && plugin.refreshUnsentRecords() && !plugin.isFeatureFormOpen()) plugin.pushNow(); if (Date.now() - plugin.fieldScopeCheckedAt > 120000) plugin.loadFieldScope(); } }
   Timer { interval: 60000; repeat: true; running: plugin.visible && plugin.screen === 'today'; onTriggered: plugin.loadToday(false) }
   Timer { id: cloudLoginTimeout; interval: 30000; repeat: false; onTriggered: { if (plugin.cloudLoginAttemptInFlight) { plugin.cloudLoginAttemptInFlight = false; plugin.cloudLoginError = 'No connection'; plugin.mapDownloadError = plugin.cloudLoginError; if (plugin.cloudConnection && typeof plugin.cloudConnection.cancelLogin === 'function') plugin.cloudConnection.cancelLogin(); } } }
+  // Android's back key reaches the form only while the form has focus, so ask once the panel has slid in.
+  Timer {
+    id: formFocusTimer; interval: 450; repeat: false
+    onTriggered: {
+      var drawer = iface.findItemByObjectName('overlayFeatureFormDrawer');
+      if (!drawer || !drawer.visible) return;
+      drawer.focus = true;
+      if (drawer.forceActiveFocus) drawer.forceActiveFocus();
+      if (drawer.featureForm) drawer.featureForm.forceActiveFocus();
+    }
+  }
   Timer { id: formOpenDebounce; interval: 1000; repeat: false; onTriggered: if (!plugin.isFeatureFormOpen()) plugin.formOpening = false }
 
   Component.onCompleted: {
@@ -507,6 +520,12 @@ Item {
     if (!fieldScope.divisions.length) { fieldReady = false; activeDivision = null; fieldGuide = FieldLogic.guideState({ hasWork: false, allDone: true }); return; }
     var locInfo = positionSource && positionSource.active ? positionSource.positionInformation : null;
     var liveValid = !!(locInfo && locInfo.latitudeValid && locInfo.longitudeValid);
+    // QField keeps the last position for ever. Trust it only while new readings keep arriving.
+    if (liveValid) {
+      var readingKey = [locInfo.utcDateTime ? String(locInfo.utcDateTime) : '', locInfo.latitude, locInfo.longitude, locInfo.hacc].join(',');
+      if (readingKey !== lastReadingKey) { lastReadingKey = readingKey; lastReadingAt = Date.now(); }
+      if (FieldLogic.readingIsStale(lastReadingAt, Date.now())) liveValid = false;
+    }
     var liveFix = liveValid ? { valid:true, lat:Number(locInfo.latitude), lon:Number(locInfo.longitude), accuracy:locInfo.haccValid ? Number(locInfo.hacc) : NaN, time:Date.now() } : null;
     bestRecentFix = FieldLogic.selectBestRecentFix(bestRecentFix, liveFix, Date.now(), 10000);
     var locValid = !!bestRecentFix;
@@ -591,7 +610,7 @@ Item {
       drawer.state = 'Add';
       drawer.closePolicy = Popup.NoAutoClose; // only the tick saves; a tap on the map must not
       drawer.open();
-      Qt.callLater(function () { if (drawer.opened && drawer.featureForm) drawer.featureForm.forceActiveFocus(); });
+      formFocusTimer.restart();
       return true;
     } catch (e) { console.log('AgriTwin: form could not open: ' + e); return false; }
   }
@@ -1049,7 +1068,7 @@ Item {
     onVisibleChanged: if (visible && !plugin.isFeatureFormOpen() && !Qt.inputMethod.visible) Qt.callLater(function () { if (divisionScreen.visible && !plugin.isFeatureFormOpen() && !Qt.inputMethod.visible) plugin.forceActiveFocus(); })
     divisions: plugin.fieldScope ? plugin.fieldScope.divisions || [] : []; selected: plugin.activeDivision
     ready: plugin.fieldReady; statusText: plugin.fieldStatus; plants: plugin.nearbyPlants; chosenPlant: plugin.chosenPlant
-    guidanceDistance: String(plugin.fieldGuide.line || '').split('\n')[0]
+    guidanceDistance: String(plugin.fieldGuide.line || '').split('\n')[0].replace(/^Recording is paused\. /, '')
     guide: plugin.fieldGuide
     onGuideChanged: {
       var state = Number(guide.state || 0);
@@ -1069,7 +1088,12 @@ Item {
       }
     }
     onPlantSelected: plant => { if (plugin.fieldGuide.canRecord) plugin.choosePlant(plant) }
-    onMarkerTapped: plant => { if (plugin.fieldGuide.canRecord && !plant.done && plugin.currentFix) plugin.choosePlant(FieldLogic.nearestPlants([plant],plugin.currentFix.lat,plugin.currentFix.lon,1)[0]); else if (!plugin.fieldGuide.canRecord) plugin.fieldMessage = plant.id + '\nForms open when you reach the tree'; }
+    onMarkerTapped: plant => {
+      var name = String(plant.id).replace(/^[^-]+-/, '');
+      if (plant.done) plugin.fieldMessage = name + ' is already recorded';
+      else if (plugin.fieldReady && plugin.currentFix) { plugin.fieldMessage = ''; plugin.choosePlant(FieldLogic.nearestPlants([plant],plugin.currentFix.lat,plugin.currentFix.lon,1)[0]); }
+      else plugin.fieldMessage = 'You can choose ' + name + ' when you are in your division';
+    }
     onFormRequested: (plant, reason, layerId) => plugin.requestPlantForm(plant, reason, layerId)
     onDivisionSelected: division => { plugin.clearRecordedState(); plugin.activeDivision = division; plugin.selectedAssignment = String((division.properties || {}).assignment || ''); plugin.chosenPlant = null; plugin.outsideReason = ''; divisionScreen.plantGateOpen = !(division.properties.plants || []).length; plugin.ensureDivisionOverlay(); plugin.updateFieldLayers(); }
     onFinishRequested: division => plugin.finishDivision(division)
@@ -1158,7 +1182,7 @@ Item {
     onSignOutRequested: plugin.signOut()
   }
   ToolButton {
-    id: todayButton; text: 'AgriTwin'; visible: plugin.token.length > 0
+    id: todayButton; text: 'AgriTwin'; visible: plugin.token.length > 0 && !plugin.visible // only in the map tools, never behind our own screens
     onClicked: { plugin.screen = 'today'; plugin.loadToday(false); plugin.visible = true; }
   }
   Connections {
@@ -1269,5 +1293,5 @@ Item {
     contentItem: Text { text: pendingDialog.message; wrapMode: Text.Wrap; color: graphite.ink; padding: plugin.metrics.cardPadding; width: pendingDialog.width - plugin.metrics.cardPadding * 2 }
   }
   // Android draws white status icons: keep something dark behind them on every screen.
-  Rectangle { objectName: 'statusBarBacking'; z: 100; anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; height: plugin.safeTop; color: plugin.graphite.night }
+  Rectangle { objectName: 'statusBarBacking'; z: 100; anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; height: plugin.safeTop; color: Application.styleHints.colorScheme === Qt.ColorScheme.Light ? plugin.graphite.ivory : plugin.graphite.night } // Android draws dark icons in light mode
 }

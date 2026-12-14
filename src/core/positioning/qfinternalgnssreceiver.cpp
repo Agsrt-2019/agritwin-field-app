@@ -153,6 +153,11 @@ void QfInternalGnssReceiver::handlePositionUpdated( const QGeoPositionInfo &posi
   const double vacc = updateAttribute( QGeoPositionInfo::VerticalAccuracy, mLastGnssPositionInformation.vacc() );
   const double verticalSpeed = updateAttribute( QGeoPositionInfo::VerticalSpeed, mLastGnssPositionInformation.verticalSpeed() );
   const double magneticVariation = updateAttribute( QGeoPositionInfo::MagneticVariation, mLastGnssPositionInformation.magneticVariation() );
+  // A worker standing still must not look like a lost signal: pass on newer timestamps too
+  if ( !updatePositionInformation && pickedPositionInfo.timestamp() > mLastGnssPositionInformation.utcDateTime() )
+  {
+    updatePositionInformation = true;
+  }
   if ( updatePositionInformation )
   {
     mLastGnssPositionInformation = QfGnssPositionInformation( latitude,

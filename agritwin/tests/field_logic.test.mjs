@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../plugins/agritwin_home/field_logic.js', import.meta.url), 'utf8').replace(/^\.pragma library\s*/m, '');
 const context = {};
-vm.runInNewContext(`${source}\nthis.api = { fitExtent, evaluateReadiness, nearestPlants, plantGate, nextPlant, outsideReasonAllowed, queueAfterCapture, flushBatch, pathTail, formScope, bearingDegrees, radarPlacement, syncStatusText, greeting, scopeFeatureForAssignment, plantsProgress, guideState, polygonDistance, distanceToDivision, compass, pickDivision, selectBestRecentFix };`, context);
+vm.runInNewContext(`${source}\nthis.api = { readingIsStale, fitExtent, evaluateReadiness, nearestPlants, plantGate, nextPlant, outsideReasonAllowed, queueAfterCapture, flushBatch, pathTail, formScope, bearingDegrees, radarPlacement, syncStatusText, greeting, scopeFeatureForAssignment, plantsProgress, guideState, polygonDistance, distanceToDivision, compass, pickDivision, selectBestRecentFix };`, context);
 const api = context.api;
 
 // Behavior references: live_plugin.qml:330-401; live.py:408-424.
@@ -271,4 +271,9 @@ test('map fit puts every point inside the free area', () => {
       assert.ok(sy >= top - 1 && sy <= bottom + 1, `y ${sy}`);
     }
   }
+});
+
+test('an old position counts as lost after 20 seconds without a new reading', () => {
+  assert.equal(api.readingIsStale(1000, 20000), false);
+  assert.equal(api.readingIsStale(1000, 21500), true);
 });
