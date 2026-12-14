@@ -239,6 +239,9 @@ legacy_guard = 'property string scopeEndpoint' in loader_source and r'scopeEndpo
 print('legacy field project UI is excluded by the app loader:', legacy_guard)
 mobile_qml = open(os.path.abspath(os.path.join(plugin_dir, '..', '..', '..', 'src', 'app', 'qml', 'QgisMobileapp.qml')), encoding='utf-8').read()
 map_modes_guarded = all(value in mobile_qml for value in ('property bool agritwinMapMode:', 'property bool agritwinToolsMode:', 'visible: !mainWindow.agritwinMapMode', 'positioningInformationViewEnabled: !mainWindow.agritwinMapMode'))
+map_menu_guarded = all(re.search(r'if \(mainWindow\.agritwinMapMode\) \{\s*return;\s*\}\s*canvasMenu\.point', part) for part in (mobile_qml.split('onLongPressed: (point')[1].split('onRightClicked: (point')[0], mobile_qml.split('onRightClicked: (point')[1][:400]))
+print('native map menu stays closed on AgriTwin maps:', map_menu_guarded)
+map_modes_guarded = map_modes_guarded and map_menu_guarded
 plugin_source = open(os.path.join(plugin_dir, 'main.qml'), encoding='utf-8').read()
 division_source = open(os.path.join(plugin_dir, 'DivisionMapScreen.qml'), encoding='utf-8').read()
 cloud_property_names = {project.metaObject().property(i).name() for i in range(project.metaObject().propertyCount())}
@@ -306,6 +309,31 @@ if obj:
     print('already loaded project, pending finish, queue-only GPS, Send now push(false):', integration_ok, send_now_false, iface.loaded)
     if runner: runner.deleteLater()
 else: integration_ok = False
+# A worker walking to a far tree must still be able to choose another one, from the list and from the map.
+choice_ok = False
+if obj_created:
+    choice = QQmlComponent(eng)
+    choice.setData(b'''import QtQuick
+QtObject {
+  property var plugin
+  property string result: ''
+  Component.onCompleted: {
+    var keep = { ready: plugin.fieldReady, fix: plugin.currentFix, guide: plugin.fieldGuide, chosen: plugin.chosenPlant, recorded: plugin.fieldJustRecorded, message: plugin.fieldMessage, division: plugin.activeDivision };
+    function tree(id) { return { id: id, lat: 10.0001, lon: 20.0001, radius_m: 3, distance_m: 15, done: false }; }
+    var screen = null;
+    for (var i = 0; i < plugin.children.length; i++) if (plugin.children[i].markerTapped !== undefined) screen = plugin.children[i];
+    plugin.fieldReady = true; plugin.currentFix = { lat: 10, lon: 20 }; plugin.fieldGuide = { state: 9, canRecord: false, line: '' };
+    plugin.chosenPlant = tree('X-FAR'); screen.plantSelected(tree('X-LIST')); var fromList = plugin.chosenPlant.id;
+    plugin.chosenPlant = tree('X-FAR'); screen.markerTapped(tree('X-MAP')); var fromMap = plugin.chosenPlant.id;
+    plugin.fieldReady = false; plugin.chosenPlant = tree('X-FAR'); screen.plantSelected(tree('X-LIST')); var outside = plugin.chosenPlant.id;
+    result = [fromList, fromMap, outside].join(' ');
+    plugin.fieldReady = keep.ready; plugin.currentFix = keep.fix; plugin.fieldGuide = keep.guide; plugin.chosenPlant = keep.chosen; plugin.fieldJustRecorded = keep.recorded; plugin.fieldMessage = keep.message;
+  }
+}''', QUrl())
+    chooser = choice.createWithInitialProperties({'plugin': obj}, ctx)
+    chosen_ids = chooser.property('result') if chooser else '; '.join(e.toString() for e in choice.errors())
+    choice_ok = chosen_ids == 'X-LIST X-MAP X-FAR'
+    print('change tree while walking to a far one:', choice_ok, chosen_ids)
 
 behavior_runtime_ok = stub_honesty
 print('stub contract: layer unavailable until load; Add/Edit/cancel emit confirmed/saved/cancelled')
@@ -457,7 +485,7 @@ QTimer.singleShot(1200, cleanup); app.exec()
 print('cloud account session and download scenarios:', scenario_ok, 'stage', scenario_stage)
 bad = [w for w in warnings if re.search(r'\b(TypeError|ReferenceError)\b', w, re.IGNORECASE)]
 for w in bad: print('QML WARNING:', w)
-ok = obj_created and obj_screen == 'signin' and not w_visible and back_navigation_ok and integration_ok and behavior_runtime_ok and scenario_ok and legacy_guard and map_modes_guarded and resume_refresh_wired and username_casefolded and cross_component_timer_safe and guide_guarded and overlay_style_wired and enum_value_ok and not screen_failures and not bad
+ok = obj_created and choice_ok and obj_screen == 'signin' and not w_visible and back_navigation_ok and integration_ok and behavior_runtime_ok and scenario_ok and legacy_guard and map_modes_guarded and resume_refresh_wired and username_casefolded and cross_component_timer_safe and guide_guarded and overlay_style_wired and enum_value_ok and not screen_failures and not bad
 for failure in screen_failures: print('SCREEN LOAD ERROR:', failure)
 print('plugin-load-ok' if ok else 'PLUGIN LOAD FAILED')
 sys.exit(0 if ok else 1)

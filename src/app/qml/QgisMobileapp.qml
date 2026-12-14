@@ -1085,6 +1085,9 @@ ApplicationWindow {
           if (geometryEditorsToolbar.canvasLongPressed(point)) {
             return;
           }
+          if (mainWindow.agritwinMapMode) {
+            return;
+          }
           canvasMenu.point = mapCanvas.mapSettings.screenToCoordinate(point);
           canvasMenu.popup(point.x, point.y);
           identifyTool.isMenuRequest = true;
@@ -1093,6 +1096,9 @@ ApplicationWindow {
       }
 
       onRightClicked: (point, type) => {
+        if (mainWindow.agritwinMapMode) {
+          return;
+        }
         canvasMenu.point = mapCanvas.mapSettings.screenToCoordinate(point);
         canvasMenu.popup(point.x, point.y);
         identifyTool.isMenuRequest = true;

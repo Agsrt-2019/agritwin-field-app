@@ -131,7 +131,7 @@ Item {
   Timer { interval: 2000; repeat: true; running: plugin.screen === 'field'; onTriggered: { plugin.evaluateFieldState(); plugin.ensureDivisionOverlay(); plugin.updateFieldLayers(); if (!plugin.isFeatureFormOpen() && !Qt.inputMethod.visible && !divisionScreen.pickerOpen && !divisionScreen.sentBackOpen && !divisionScreen.finishConfirmOpen && !plugin.activeFocus) plugin.forceActiveFocus(); } }
   Timer { interval: 3000; repeat: true; running: plugin.screen === 'today' && !!plugin.fieldScope && !!plugin.activeDivision; onTriggered: plugin.evaluateFieldState() }
   Timer { interval: 3000; repeat: true; running: plugin.screen === 'field'; onTriggered: plugin.captureCurrentPosition() }
-  Timer { interval: 10000; repeat: true; running: plugin.screen === 'field'; onTriggered: { plugin.persistQueue(); if (plugin.fieldGuide.canRecord) { if (plugin.autoSend) plugin.uploadPositions(); plugin.fetchMyPath(); } else plugin.sendWhereabouts(); plugin.ensureAutoPush(); if (plugin.autoSend && plugin.refreshUnsentRecords() && !plugin.isFeatureFormOpen()) plugin.pushNow(); if (Date.now() - plugin.fieldScopeCheckedAt > 120000) plugin.loadFieldScope(); } }
+  Timer { interval: 10000; repeat: true; running: plugin.screen === 'field'; onTriggered: { plugin.persistQueue(); if (plugin.fieldReady) { if (plugin.autoSend) plugin.uploadPositions(); plugin.fetchMyPath(); } else plugin.sendWhereabouts(); plugin.ensureAutoPush(); if (plugin.autoSend && plugin.refreshUnsentRecords() && !plugin.isFeatureFormOpen()) plugin.pushNow(); if (Date.now() - plugin.fieldScopeCheckedAt > 120000) plugin.loadFieldScope(); } }
   Timer { interval: 60000; repeat: true; running: plugin.visible && plugin.screen === 'today'; onTriggered: plugin.loadToday(false) }
   Timer { id: cloudLoginTimeout; interval: 30000; repeat: false; onTriggered: { if (plugin.cloudLoginAttemptInFlight) { plugin.cloudLoginAttemptInFlight = false; plugin.cloudLoginError = 'No connection'; plugin.mapDownloadError = plugin.cloudLoginError; if (plugin.cloudConnection && typeof plugin.cloudConnection.cancelLogin === 'function') plugin.cloudConnection.cancelLogin(); } } }
   // Android's back key reaches the form only while the form has focus, so ask once the panel has slid in.
@@ -569,6 +569,13 @@ Item {
     fieldStatus = fieldGuide.headline;
     divisionScreen.plantGateOpen = fieldGuide.canRecord && (!plantsList.length || divisionScreen.plantGateOpen || !!outsideReason);
     updateFieldLayers();
+  }
+  // A tree picked in the list or on the map. Being inside the division is enough, also while another tree is out of reach.
+  function pickPlant(plant) {
+    var name = String(plant.id).replace(/^[^-]+-/, '');
+    if (plant.done) fieldMessage = name + ' is already recorded';
+    else if (fieldReady && currentFix) { fieldMessage = ''; choosePlant(FieldLogic.nearestPlants([plant], currentFix.lat, currentFix.lon, 1)[0]); }
+    else fieldMessage = 'You can choose ' + name + ' when you are in your division';
   }
   function choosePlant(plant) {
     clearRecordedState();
@@ -1093,13 +1100,8 @@ Item {
         if (available.length) plugin.choosePlant(available[0]);
       }
     }
-    onPlantSelected: plant => { if (plugin.fieldGuide.canRecord) plugin.choosePlant(plant) }
-    onMarkerTapped: plant => {
-      var name = String(plant.id).replace(/^[^-]+-/, '');
-      if (plant.done) plugin.fieldMessage = name + ' is already recorded';
-      else if (plugin.fieldReady && plugin.currentFix) { plugin.fieldMessage = ''; plugin.choosePlant(FieldLogic.nearestPlants([plant],plugin.currentFix.lat,plugin.currentFix.lon,1)[0]); }
-      else plugin.fieldMessage = 'You can choose ' + name + ' when you are in your division';
-    }
+    onPlantSelected: plant => plugin.pickPlant(plant)
+    onMarkerTapped: plant => plugin.pickPlant(plant)
     onFormRequested: (plant, reason, layerId) => plugin.requestPlantForm(plant, reason, layerId)
     onDivisionSelected: division => { plugin.clearRecordedState(); plugin.activeDivision = division; plugin.selectedAssignment = String((division.properties || {}).assignment || ''); plugin.chosenPlant = null; plugin.outsideReason = ''; divisionScreen.plantGateOpen = !(division.properties.plants || []).length; plugin.ensureDivisionOverlay(); plugin.updateFieldLayers(); }
     onFinishRequested: division => plugin.finishDivision(division)
