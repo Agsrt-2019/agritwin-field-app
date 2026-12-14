@@ -5612,7 +5612,9 @@ ApplicationWindow {
     onPushFinished: (projectId, isDownloadingProject, hasError, error) => {
       if (hasError) {
         qfieldCloudStatus.refresh();
-        displayToast(qsTr("Changes failed to reach QFieldCloud: %1").arg(error.message), 'error');
+        if (!(mainWindow.agritwinBuildEnabled && cloudConnection && !cloudConnection.isReachable)) {
+          displayToast(qsTr("Changes failed to reach QFieldCloud: %1").arg(error.message), 'error');
+        }
         return;
       }
       if (!isDownloadingProject && (qfieldCloudScreen.visible || qfieldCloudPopup.visible || welcomeScreen.visible)) {

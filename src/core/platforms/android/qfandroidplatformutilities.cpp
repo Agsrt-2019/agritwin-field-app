@@ -26,8 +26,12 @@
 #include "qfield.h"
 #include "qfield_android.h"
 
+#include <QCoreApplication>
+#include <QFuture>
+#include <QMetaObject>
 #include <QJniEnvironment>
 #include <QJniObject>
+#include <QQueue>
 #include <QtCore/private/qandroidextras_p.h>
 
 inline QJniObject qtAndroidContext()
@@ -48,8 +52,33 @@ inline void runOnAndroidMainThread( const std::function<void()> &runnable )
   } );
 }
 
+namespace
+{
+  QQueue<QString> pendingAndroidPermissions;
+  QString activeAndroidPermission;
+  bool androidPermissionRequestPending = false;
+
+  void requestNextAndroidPermission()
+  {
+    if ( androidPermissionRequestPending || pendingAndroidPermissions.isEmpty() )
+      return;
+
+    androidPermissionRequestPending = true;
+    const QString permission = pendingAndroidPermissions.dequeue();
+    activeAndroidPermission = permission;
+    QtAndroidPrivate::requestPermission( permission ).then( []( QFuture<QtAndroidPrivate::PermissionResult> ) {
+      if ( !QCoreApplication::instance() )
+        return;
+      QMetaObject::invokeMethod( QCoreApplication::instance(), [] {
+        androidPermissionRequestPending = false;
+        activeAndroidPermission.clear();
+        requestNextAndroidPermission();
+      }, Qt::QueuedConnection );
+    } );
+  }
+}
+
 #include <QApplication>
-#include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
 #include <QFile>
@@ -601,6 +630,11 @@ QfViewStatus *QfAndroidPlatformUtilities::open( const QString &filePath, bool is
 
 void QfAndroidPlatformUtilities::requestStoragePermission() const
 {
+#ifdef AGRITWIN_BUILD
+  // Android's system picker grants access to its selected item on Android 10 and newer.
+  if ( qtAndroidSkdVersion() >= 29 )
+    return;
+#endif
   if ( !QSettings().value( QStringLiteral( "QField/storagePermissionChecked" ), false ).toBool() )
   {
     QStringList permissions;
@@ -608,6 +642,7 @@ void QfAndroidPlatformUtilities::requestStoragePermission() const
                 << "android.permission.WRITE_EXTERNAL_STORAGE"
                 << "android.permission.ACCESS_MEDIA_LOCATION";
 
+    // This queues the requests and returns immediately; record that they were asked.
     checkAndAcquirePermissions( permissions, true );
     QSettings().setValue( QStringLiteral( "QField/storagePermissionChecked" ), true );
   }
@@ -637,6 +672,7 @@ bool QfAndroidPlatformUtilities::checkMicrophonePermissions() const
 
 bool QfAndroidPlatformUtilities::checkAndAcquirePermissions( QStringList permissions, bool forceAsk ) const
 {
+  bool allGranted = true;
   if ( !forceAsk )
   {
     permissions.erase( std::remove_if( permissions.begin(), permissions.end(),
@@ -645,24 +681,20 @@ bool QfAndroidPlatformUtilities::checkAndAcquirePermissions( QStringList permiss
                                          return r != QtAndroidPrivate::Denied;
                                        } ),
                        permissions.end() );
+    allGranted = permissions.isEmpty();
   }
 
   if ( !permissions.isEmpty() )
   {
     for ( const QString &permission : permissions )
     {
-      auto results = QtAndroidPrivate::requestPermission( permission ).results();
-      if ( results.isEmpty() || results.at( 0 ) == QtAndroidPrivate::Denied )
-      {
-        if ( !forceAsk )
-        {
-          return false;
-        }
-      }
+      if ( permission != activeAndroidPermission && !pendingAndroidPermissions.contains( permission ) )
+        pendingAndroidPermissions.enqueue( permission );
     }
+    requestNextAndroidPermission();
   }
 
-  return true;
+  return allGranted;
 }
 
 void QfAndroidPlatformUtilities::setScreenLockPermission( const bool allowLock )
@@ -743,10 +775,7 @@ void QfAndroidPlatformUtilities::setHandleVolumeKeys( const bool handle )
 void QfAndroidPlatformUtilities::uploadPendingAttachments( QfCloudConnection *connection ) const
 {
   if ( qtAndroidSkdVersion() >= 33 )
-  {
-    // Request notification permission
     checkAndAcquirePermissions( { QStringLiteral( "android.permission.POST_NOTIFICATIONS" ) } );
-  }
 
   QTimer::singleShot( 500, [connection]() {
     if ( connection )

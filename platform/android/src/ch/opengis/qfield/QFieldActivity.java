@@ -930,6 +930,8 @@ public class QFieldActivity extends QtActivity {
             } catch (IOException e) {
                 Log.d("QField", e.getMessage());
                 resourceCanceled("");
+            } catch (SecurityException e) {
+                resourceCanceled("");
             }
         } else {
             Log.d("QField", "Could not resolve camera intent");

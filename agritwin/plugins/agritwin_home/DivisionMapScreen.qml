@@ -15,12 +15,13 @@ Item {
   property var guide: ({ state: 5, headline: 'Finding your location', line: 'Check that Location is on in your phone, then stand in the open', primary: '', secondary: '', canRecord: false })
   property string statusText: 'Waiting for GPS…'
   property var plants: []
+  property var currentPlants: []
   property var mapPlants: []
   property var markerClusters: []
   property string markerClusterKey: ''
   property var clusterChoice: []
   property var formLayers: []
-  readonly property bool formsShown: root.guide.state === 10 || root.guide.state === 13 || (root.guide.state === 12 && root.formListOpen)
+  readonly property bool formsShown: !root.guide.colleagueRecorded && (root.guide.state === 10 || root.guide.state === 13 || (root.guide.state === 12 && root.formListOpen))
   property var returnedRecords: []
   property string sentBackMessage: ''
   property string fieldMessage: ''
@@ -38,6 +39,8 @@ Item {
   property var positionRows: []
   property string accuracyText: "-"
   property string guidanceDistance: ""
+  property real guidanceBearing: NaN
+  property real arrowRotation: NaN
   property string divisionName: root.selected ? String(root.selected.properties.division_label || root.selected.properties.label || root.selected.properties.division_name || root.selected.properties.division_id || "Division") : ""
   property int doneCount: root.selected && root.selected.properties.done_count !== undefined ? Number(root.selected.properties.done_count) : 0
   property int totalCount: root.selected && root.selected.properties.plants ? root.selected.properties.plants.length : 0
@@ -91,6 +94,16 @@ Item {
   }
   Timer { interval: 1000; repeat: true; running: root.visible; onTriggered: root.refreshPositionRows() }
   Timer {
+    interval: 120; repeat: true; running: root.visible && (root.guide.state === 6 || root.guide.state === 9)
+    onTriggered: {
+      var orientation = root.positionSource ? Number(root.positionSource.orientation) : NaN;
+      if (!isFinite(orientation) || orientation < 0 || orientation >= 360) orientation = NaN;
+      var target = Number(root.guidanceBearing);
+      if (isFinite(orientation)) target -= orientation;
+      root.arrowRotation = FieldLogic.smoothAngle(root.arrowRotation, target, 0.28, 2);
+    }
+  }
+  Timer {
     interval: 700
     repeat: true
     running: root.visible && (root.guide.state === 6 || root.guide.state === 9) && !!root.currentFix && !!root.mapSettings
@@ -130,8 +143,8 @@ Item {
       }
       if(root.chosenPlant){var selectedPoint=point(root.chosenPlant.lat,root.chosenPlant.lon);c.beginPath();c.arc(selectedPoint.x,selectedPoint.y,10,0,Math.PI*2);c.strokeStyle='#35a85a';c.lineWidth=2;c.stroke();}
     }
-    Connections { target: root.mapSettings; ignoreUnknownSignals: true; function onExtentChanged(){root.rebuildMarkerClusters();guidanceCanvas.requestPaint()} }
-    Connections { target: root; function onCurrentFixChanged(){guidanceCanvas.requestPaint()} function onChosenPlantChanged(){guidanceCanvas.requestPaint()} function onMapPlantsChanged(){guidanceCanvas.requestPaint()} }
+    Connections { target: root.mapSettings; ignoreUnknownSignals: true; function onExtentChanged(){if(root.visible){root.rebuildMarkerClusters();guidanceCanvas.requestPaint()}} }
+    Connections { target: root; function onCurrentFixChanged(){if(root.visible)guidanceCanvas.requestPaint()} function onChosenPlantChanged(){if(root.visible)guidanceCanvas.requestPaint()} function onMapPlantsChanged(){if(root.visible)guidanceCanvas.requestPaint()} }
     TapHandler {
       onTapped: function(eventPoint) {
         var best = null, bestDistance = 22;
@@ -197,7 +210,7 @@ Item {
         }
         MouseArea { anchors.fill: parent; enabled: root.statusText === 'Allow location to continue'; onClicked: root.retryPositioningRequested() }
       }
-      Item { id: positionTouchTarget; width: Math.min(230, Math.max(130, parent.width - sync.width - 8)); height: sync.height
+      Item { id: positionTouchTarget; width: Math.min(230, Math.max(96, parent.width - sync.width - northButton.width - 16)); height: sync.height
         Rectangle { id: positionPill; objectName: 'positionPill'; anchors.centerIn: parent; width: parent.width; height: 36; radius: 18; color: graphite.night; border.color: graphite.nightLine
           Row { anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 10; spacing: 7
             Text { text: (root.positionRows.length ? root.positionRows[0].value : '-') + ' · ' + root.accuracyText; color: graphite.nightInk; font.pixelSize: 11; font.bold: true; elide: Text.ElideRight; width: parent.width - 42; anchors.verticalCenter: parent.verticalCenter }
@@ -207,6 +220,11 @@ Item {
         MouseArea { anchors.fill: parent; onClicked: { root.positionCollapsed = !root.positionCollapsed; settings.setValue('agritwin/position_collapsed',root.positionCollapsed); } }
       }
       SyncChip { id: sync; graphite: root.graphite; waiting: root.queueLength; onClicked: root.syncRequested() }
+      ToolButton { id: northButton; objectName: 'northButton'; width: 48; height: 48; padding: 0; Accessible.name: 'Point map north';
+        background: Rectangle { radius: 24; color: graphite.night; border.color: graphite.nightLine }
+        contentItem: Image { source: 'icons/ic_compass_arrow_24dp.svg'; sourceSize.width: 48; sourceSize.height: 48; rotation: root.mapSettings ? Number(root.mapSettings.rotation) : 0 }
+        onClicked: if (root.mapSettings) root.mapSettings.rotation = 0
+      }
     }
     Rectangle { visible: !root.positionCollapsed; width: Math.min(parent.width - root.metrics.touch - root.metrics.cardGap, 290); implicitHeight: positionContent.implicitHeight + 22; radius: 18; color: "#e91b1f22"; border.color: "#514a43"; clip: true
       Column { id: positionContent; anchors.fill: parent; anchors.margins: 11; spacing: 8
@@ -230,7 +248,11 @@ Item {
   Rectangle { id: bottomPanel; z: 2; anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: mapNav.top; anchors.bottomMargin: 12; anchors.leftMargin: 20; anchors.rightMargin: 20; height: bottomCard.implicitHeight + 34; radius: 28; color: graphite.night2; border.color: graphite.nightLine
     Column { id: bottomCard; anchors.fill: parent; anchors.margins: 17; spacing: 8
       Text { text: root.guide.headline; color: graphite.nightInk; font.pixelSize: 22; font.bold: true; wrapMode: Text.Wrap; width: parent.width }
-      Text { visible: String(root.guide.line || '').length > 0; text: root.guide.line; color: graphite.nightMuted; font.pixelSize: 15; wrapMode: Text.Wrap; width: parent.width }
+      Text { visible: String(root.guide.line || '').length > 0 && root.guide.state !== 6 && root.guide.state !== 9; text: root.guide.line; color: graphite.nightMuted; font.pixelSize: 15; wrapMode: Text.Wrap; width: parent.width }
+      Row { visible: root.guide.state === 6 || root.guide.state === 9; width: parent.width; spacing: 8
+        Image { width: 26; height: 26; anchors.verticalCenter: parent.verticalCenter; source: 'icons/ic_compass_arrow_24dp.svg'; sourceSize.width: 52; sourceSize.height: 52; rotation: isFinite(root.arrowRotation) ? root.arrowRotation : Number(root.guidanceBearing) || 0 }
+        Text { width: parent.width - 34; text: root.guide.line; color: graphite.nightMuted; font.pixelSize: 15; wrapMode: Text.Wrap; anchors.verticalCenter: parent.verticalCenter }
+      }
       Text { visible: !!root.guide.gpsWarning; text: 'GPS is ±' + Math.round(Number(root.guide.gpsAccuracy)) + ' m. Wait for a better position if you can.'; color: graphite.amber; font.pixelSize: 11; wrapMode: Text.Wrap; width: parent.width }
       Item { visible: String(root.guide.line || '').length > 0 && (String(root.guide.primary || '').length > 0 || String(root.guide.secondary || '').length > 0 || !!root.guide.tertiaryAction || root.guide.state === 10 || root.guide.state === 13); width: 1; height: 8 }
       Item { id: formListViewport; width: parent.width; height: fieldFormList.height; visible: root.formsShown
@@ -270,7 +292,7 @@ Item {
     }
   }
   Rectangle { anchors.fill: parent; color: "#80000000"; visible: picker.visible; z: 20; MouseArea { anchors.fill: parent; onClicked: root.pickerOpen = false } }
-  PlantPicker { id: picker; objectName: 'plantPicker'; z: 21; anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: 20; anchors.rightMargin: 20; anchors.bottom: parent.bottom; anchors.bottomMargin: root.safeBottom + 20; height: Math.min(parent.height * 0.8, picker.desiredHeight); visible: root.pickerOpen; graphite: root.graphite; plants: root.plants; chosen: root.chosenPlant; gateOpen: root.plantGateOpen; currentFix: root.currentFix; formLayers: root.formLayers; safeTop: root.safeTop; safeBottom: root.safeBottom; reasonShown: root.pickerReasonShown
+  PlantPicker { id: picker; objectName: 'plantPicker'; z: 21; anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: 20; anchors.rightMargin: 20; anchors.bottom: parent.bottom; anchors.bottomMargin: root.safeBottom + 20; height: Math.min(parent.height * 0.8, picker.desiredHeight); visible: root.pickerOpen; graphite: root.graphite; plants: root.plants; allPlants: root.currentPlants; chosen: root.chosenPlant; gateOpen: root.plantGateOpen; currentFix: root.currentFix; formLayers: root.formLayers; safeTop: root.safeTop; safeBottom: root.safeBottom; reasonShown: root.pickerReasonShown
     onClosed: root.pickerOpen = false
     onPlantSelected: plant => { root.plantSelected(plant); root.pickerOpen = false; }
     onRecordRequested: (plant, reason, layerId) => { root.formRequested(plant, reason, layerId); root.pickerOpen = false }

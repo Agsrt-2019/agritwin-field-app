@@ -650,7 +650,14 @@ Qt::PermissionStatus QfPlatformUtilities::checkCameraPermission() const
 void QfPlatformUtilities::requestCameraPermission( std::function<void( Qt::PermissionStatus )> func )
 {
   QCameraPermission cameraPermission;
-  qApp->requestPermission( cameraPermission, [this, func]( const QPermission &permission ) { func( permission.status() ); } );
+  qApp->requestPermission( cameraPermission, this, [func]( const QPermission &permission ) { func( permission.status() ); } );
+}
+
+void QfPlatformUtilities::requestCameraPermissionFromQml( const QJSValue &callback )
+{
+  requestCameraPermission( [callback]( Qt::PermissionStatus status ) {
+    callback.call( { status == Qt::PermissionStatus::Granted } );
+  } );
 }
 
 Qt::PermissionStatus QfPlatformUtilities::checkMicrophonePermission() const
@@ -662,5 +669,5 @@ Qt::PermissionStatus QfPlatformUtilities::checkMicrophonePermission() const
 void QfPlatformUtilities::requestMicrophonePermission( std::function<void( Qt::PermissionStatus )> func )
 {
   QMicrophonePermission microphonePermission;
-  qApp->requestPermission( microphonePermission, [this, func]( const QPermission &permission ) { func( permission.status() ); } );
+  qApp->requestPermission( microphonePermission, this, [func]( const QPermission &permission ) { func( permission.status() ); } );
 }

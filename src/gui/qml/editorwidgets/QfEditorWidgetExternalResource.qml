@@ -9,6 +9,8 @@ import org.qfield.gui
 import "ExternalResourceUtils.js" as ExternalResourceUtils
 
 QfEditorWidgetBase {
+  id: externalResourceWidget
+
   anchors.left: parent.left
   anchors.right: parent.right
 
@@ -60,6 +62,7 @@ QfEditorWidgetBase {
 
   property QfResourceSource __resourceSource
   property QfViewStatus __viewStatus
+  property var pendingCameraRequest: null
 
   // DocumentViewer enum values matching QgsExternalResourceWidget::DocumentViewerContent, check
   // https://github.com/qgis/QGIS/blob/6ca6cf1bab8e017355f7631115cf48bc3c6a4601/src/gui/qgsexternalresourcewidget.h#L72-L79
@@ -783,8 +786,13 @@ QfEditorWidgetBase {
     }
   }
 
-  function attachFile() {
+  function finishEditing() {
+    Qt.inputMethod.commit();
     Qt.inputMethod.hide();
+  }
+
+  function attachFile() {
+    finishEditing();
     platformUtilities.requestStoragePermission();
     const filepath = getResourceFilePath();
     let mimeTypes = ["*/*"];
@@ -797,7 +805,7 @@ QfEditorWidgetBase {
   }
 
   function attachGallery() {
-    Qt.inputMethod.hide();
+    finishEditing();
     platformUtilities.requestStoragePermission();
     const filepath = getResourceFilePath();
     const acceptsImage = ExternalResourceUtils.acceptsAttachmentType(acceptedTypes, 'image');
@@ -812,12 +820,9 @@ QfEditorWidgetBase {
   }
 
   function capturePhoto() {
-    Qt.inputMethod.hide();
+    finishEditing();
     if (platformUtilities.capabilities & QfPlatformUtilities.NativeCamera && settings.valueBool("nativeCamera2", true)) {
-      let filepath = getResourceFilePath();
-      // Pictures taken by cameras will always be JPG
-      filepath = filepath.replace('{extension}', 'JPG');
-      __resourceSource = platformUtilities.getCameraPicture(qgisProject.homePath + '/', filepath, QfFileUtils.fileSuffix(filepath), this);
+      requestCameraCapture(false);
     } else {
       platformUtilities.createDir(qgisProject.homePath, 'DCIM');
       cameraLoader.isVideo = false;
@@ -826,12 +831,9 @@ QfEditorWidgetBase {
   }
 
   function captureVideo() {
-    Qt.inputMethod.hide();
+    finishEditing();
     if (platformUtilities.capabilities & QfPlatformUtilities.NativeCamera && settings.valueBool("nativeCamera2", true)) {
-      let filepath = getResourceFilePath();
-      // Video taken by cameras will always be MP4
-      filepath = filepath.replace('{extension}', 'MP4');
-      __resourceSource = platformUtilities.getCameraVideo(qgisProject.homePath + '/', filepath, QfFileUtils.fileSuffix(filepath), this);
+      requestCameraCapture(true);
     } else {
       platformUtilities.createDir(qgisProject.homePath, 'DCIM');
       cameraLoader.isVideo = true;
@@ -840,8 +842,45 @@ QfEditorWidgetBase {
   }
 
   function captureAudio() {
-    Qt.inputMethod.hide();
+    finishEditing();
     audioRecorderLoader.active = true;
+  }
+
+  function requestCameraCapture(video) {
+    if (pendingCameraRequest)
+      return;
+    // Ids are kept rather than the feature itself, which changes when the typed text is saved.
+    const request = {
+      active: true,
+      featureId: currentFeature ? currentFeature.id : undefined,
+      layerId: currentLayer ? currentLayer.id : undefined
+    };
+    pendingCameraRequest = request;
+    platformUtilities.requestCameraPermissionFromQml(function (granted) {
+      if (!request.active)
+        return;
+      if (pendingCameraRequest !== request || (currentFeature ? currentFeature.id : undefined) !== request.featureId || (currentLayer ? currentLayer.id : undefined) !== request.layerId) {
+        pendingCameraRequest = null;
+        return;
+      }
+      pendingCameraRequest = null;
+      if (!granted) {
+        displayToast(qsTr("Allow the camera in your phone's settings to take photos or videos."));
+        return;
+      }
+      let filepath = getResourceFilePath();
+      filepath = filepath.replace('{extension}', video ? 'MP4' : 'JPG');
+      __resourceSource = video
+        ? platformUtilities.getCameraVideo(qgisProject.homePath + '/', filepath, QfFileUtils.fileSuffix(filepath), externalResourceWidget)
+        : platformUtilities.getCameraPicture(qgisProject.homePath + '/', filepath, QfFileUtils.fileSuffix(filepath), externalResourceWidget);
+      if (!__resourceSource)
+        displayToast(qsTr("The camera could not be opened."));
+    });
+  }
+
+  Component.onDestruction: {
+    if (pendingCameraRequest)
+      pendingCameraRequest.active = false;
   }
 
   Component.onCompleted: {
@@ -954,6 +993,7 @@ QfEditorWidgetBase {
       leftPadding: QfTheme.menuItemLeftPadding
 
       onTriggered: {
+        finishEditing();
         sketcherConnection.enabled = true;
         sketcher.clear();
         sketcher.open();

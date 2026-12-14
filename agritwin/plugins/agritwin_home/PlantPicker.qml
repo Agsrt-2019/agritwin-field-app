@@ -7,6 +7,8 @@ Item {
   property var metrics: Metrics {}
   property var graphite
   property var plants: []
+  property var allPlants: []
+  property var plantRows: []
   property var chosen: null
   property var currentFix: null
   property var formLayers: []
@@ -31,6 +33,12 @@ Item {
     root.plantSelected(plant);
     root.closed();
   }
+  function refreshRows() {
+    if (!root.visible) return;
+    root.plantRows = FieldLogic.snapshotPlantRows(root.allPlants, root.plantRows);
+  }
+  onVisibleChanged: if (visible) root.plantRows = (root.plants || []).slice()
+  onAllPlantsChanged: refreshRows()
 
   Rectangle { anchors.fill: parent; color: graphite.night2; radius: 28; border.color: graphite.nightLine; clip: true }
   Flickable {
@@ -60,7 +68,7 @@ Item {
             var c = getContext('2d'), size = Math.min(width, height), cx = size / 2, cy = size / 2, radius = size / 2 - 14;
             c.clearRect(0, 0, width, height); c.strokeStyle = '#59635c'; c.lineWidth = 1;
             [0.2, 0.5, 1].forEach(function (ratio) { c.beginPath(); c.arc(cx, cy, radius * ratio, 0, Math.PI * 2); c.stroke(); });
-            (root.plants || []).forEach(function (plant) {
+            (root.plantRows || []).forEach(function (plant) {
               var bearing = Number(plant.bearing) || 0, p = FieldLogic.radarPlacement(plant.distance_m, bearing, 10, size, 14);
               var selected = root.chosen && String(plant.id) === String(root.chosen.id), done = !!plant.done;
               c.beginPath(); c.arc(p.x, p.y, selected ? 7 : 5, 0, Math.PI * 2);
@@ -68,15 +76,15 @@ Item {
               c.strokeStyle = selected ? '#78d894' : '#173423'; c.lineWidth = selected ? 3 : 1.5; c.stroke();
             });
           }
-          Connections { target: root; function onPlantsChanged() { radarCanvas.requestPaint(); } function onChosenChanged() { radarCanvas.requestPaint(); } function onRadarSizeChanged() { radarCanvas.requestPaint(); } }
+          Connections { target: root; function onPlantRowsChanged() { radarCanvas.requestPaint(); } function onChosenChanged() { radarCanvas.requestPaint(); } function onRadarSizeChanged() { radarCanvas.requestPaint(); } }
           onWidthChanged: requestPaint()
           onHeightChanged: requestPaint()
         }
         Repeater {
-          model: (root.plants || []).length
+          model: (root.plantRows || []).length
           delegate: MouseArea {
             required property int index
-            property var modelData: (root.plants || [])[index] || ({})
+            property var modelData: (root.plantRows || [])[index] || ({})
             property var pressedPlant: null
             width: 44; height: 44
             property var placement: FieldLogic.radarPlacement(modelData.distance_m, modelData.bearing || 0, 10, root.radarSize, 14)
@@ -92,11 +100,11 @@ Item {
         id: treeList; objectName: 'plantPickerTreeList'; width: parent.width
         visible: !root.outsideReasonMode
         height: contentHeight; interactive: false
-        clip: true; spacing: 6; model: Math.min(5, (root.plants || []).length) // a count, so rows are not rebuilt under a finger when distances change
+        clip: true; spacing: 6; model: Math.min(5, (root.plantRows || []).length)
         delegate: Button {
           required property int index
-          property var modelData: (root.plants || [])[index] || ({})
-          property var pressedPlant: null // the list can reorder before the finger lifts
+          property var modelData: (root.plantRows || [])[index] || ({})
+          property var pressedPlant: null
           objectName: 'plantPickerTreeRow'
           width: treeList.width; height: 60; enabled: !modelData.done; padding: 0
           background: Rectangle { radius: 18; color: modelData.done ? graphite.night3 : graphite.night; border.color: root.chosen && String(root.chosen.id) === String(modelData.id) ? graphite.leaf : graphite.nightLine }

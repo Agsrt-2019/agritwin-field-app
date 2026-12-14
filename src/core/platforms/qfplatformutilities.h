@@ -23,6 +23,7 @@
 #include "qfviewstatus.h"
 
 #include <QObject>
+#include <QJSValue>
 #include <QPermission>
 #include <qgsfield.h>
 
@@ -360,6 +361,7 @@ class QFIELD_CORE_EXPORT QfPlatformUtilities : public QObject
     Q_INVOKABLE virtual void requestStoragePermission() const {};
     virtual Qt::PermissionStatus checkCameraPermission() const;
     virtual void requestCameraPermission( std::function<void( Qt::PermissionStatus )> func );
+    Q_INVOKABLE void requestCameraPermissionFromQml( const QJSValue &callback );
     virtual Qt::PermissionStatus checkMicrophonePermission() const;
     virtual void requestMicrophonePermission( std::function<void( Qt::PermissionStatus )> func );
     virtual void requestBackgroundPositioningPermissions() {};

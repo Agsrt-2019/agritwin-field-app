@@ -5,8 +5,82 @@ import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../plugins/agritwin_home/field_logic.js', import.meta.url), 'utf8').replace(/^\.pragma library\s*/m, '');
 const context = {};
-vm.runInNewContext(`${source}\nthis.api = { readingIsStale, fitExtent, evaluateReadiness, nearestPlants, plantGate, nextPlant, outsideReasonAllowed, queueAfterCapture, flushBatch, pathTail, formScope, bearingDegrees, radarPlacement, syncStatusText, greeting, scopeFeatureForAssignment, plantsProgress, guideState, polygonDistance, distanceToDivision, compass, pickDivision, selectBestRecentFix };`, context);
+vm.runInNewContext(`${source}\nthis.api = { readingIsStale, fitExtent, evaluateReadiness, nearestPlants, plantGate, nextPlant, outsideReasonAllowed, queueAfterCapture, flushBatch, pathTail, formScope, bearingDegrees, radarPlacement, syncStatusText, greeting, scopeFeatureForAssignment, plantsProgress, guideState, polygonDistance, distanceToDivision, compass, pickDivision, selectBestRecentFix, steadyPosition, snapshotPlantRows, sharedDonePlants, smoothAngle, settleRecordedCall };`, context);
 const api = context.api;
+
+const KX = 111320 * Math.cos(10 * Math.PI / 180);
+const reading = (east, second, extra = {}) => ({ valid: true, lat: 10, lon: 20 + east / KX, time: 1000 + second * 1000, key: String(second), accuracy: 4, speed: 0, direction: null, ...extra });
+const eastOf = result => (result.position.lon - 20) * KX;
+const follow = (readings, state = null) => readings.map(r => { const out = api.steadyPosition(state, r); state = out.state; return out; });
+
+test('steady position ignores a leap but accepts a place that several readings agree on', () => {
+  const still = Array.from({ length: 10 }, (_, i) => reading(0, i));
+  assert.ok(Math.abs(eastOf(follow([...still, reading(26, 10), reading(-18, 11), reading(0, 12)]).at(-1))) < 0.5);
+  const moved = follow([...still, ...Array.from({ length: 4 }, (_, i) => reading(26, 10 + i))]);
+  assert.ok(Math.abs(eastOf(moved.at(-2))) < 0.5);
+  assert.ok(Math.abs(eastOf(moved.at(-1)) - 26) < 0.5);
+});
+
+test('steady position keeps up with a walk and does not slide while standing', () => {
+  const walk = Array.from({ length: 40 }, (_, i) => reading(1.2 * i, i, { speed: 1.2, direction: 90 }));
+  assert.ok(Math.abs(eastOf(follow(walk).at(-1)) - 1.2 * 39) < 1.5);
+  const noHeading = walk.map(r => ({ ...r, direction: null }));
+  assert.ok(Math.abs(eastOf(follow(noHeading).at(-1)) - 1.2 * 39) < 3.5);
+  const bouncing = follow(Array.from({ length: 60 }, (_, i) => reading(i % 2 ? 3 : -3, i)));
+  for (let i = 20; i < 60; i++) assert.ok(Math.abs(eastOf(bouncing[i]) - eastOf(bouncing[i - 1])) < 0.6);
+});
+
+test('steady position never claims more accuracy than the phone does', () => {
+  assert.equal(Math.round(follow(Array.from({ length: 50 }, (_, i) => reading(0, i, { accuracy: 6 }))).at(-1).accuracy), 6);
+});
+
+test('steady position restarts after a gap and survives repeated or missing values', () => {
+  const start = follow([reading(0, 0), reading(0, 1)]).at(-1);
+  const gap = api.steadyPosition(start.state, reading(100, 30));
+  assert.ok(Math.abs(eastOf(gap) - 100) < 0.1);
+  assert.equal(api.steadyPosition(gap.state, reading(100, 30)).ignored, true);
+  for (const odd of [{ accuracy: null, speed: null }, { accuracy: NaN, speed: NaN, direction: NaN }, { accuracy: 0, speed: -1 }]) {
+    const out = api.steadyPosition(gap.state, reading(101, 31, odd));
+    assert.ok(Number.isFinite(out.position.lat) && Number.isFinite(out.position.lon) && Number.isFinite(out.accuracy));
+  }
+  assert.equal(api.steadyPosition(gap.state, { valid: false }).ignored, true);
+});
+
+test('tree picker snapshot preserves row identity and order while distances change', () => {
+  const opened = api.snapshotPlantRows([{id:'A',distance_m:2},{id:'B',distance_m:3},{id:'C',distance_m:5}], null);
+  const updated = api.snapshotPlantRows([{id:'B',distance_m:1,done:true},{id:'A',distance_m:4},{id:'C',distance_m:2}], opened);
+  assert.deepEqual(Array.from(updated, row => row.id), ['A','B','C']);
+  assert.equal(updated[1].done, true);
+  assert.equal(updated[0].distance_m, 4);
+});
+
+test('shared done trees combine colleague truth and this phone records', () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(api.sharedDonePlants({A:true,B:true}, {A:['B','C']}))), {A:true,B:true,C:true});
+});
+
+test('recorded call retry keeps old-server and network failures and drops 417', () => {
+  const queue = [{plant_id:'T1'},{plant_id:'T2'}];
+  assert.equal(api.settleRecordedCall(queue, 404).length, 2);
+  assert.equal(api.settleRecordedCall(queue, 0).length, 2);
+  assert.equal(api.settleRecordedCall(queue, 417)[0].plant_id, 'T2');
+  assert.equal(api.settleRecordedCall(queue, 200)[0].plant_id, 'T2');
+});
+
+test('direction arrow smoothing crosses north and ignores tiny compass changes', () => {
+  assert.ok(api.smoothAngle(359, 1, 0.5, 1) > 359 && api.smoothAngle(359, 1, 0.5, 1) < 361);
+  assert.equal(api.smoothAngle(10, 11, 0.5, 2), 10);
+});
+
+test('nearby unrecorded trees replace choose-form text and colleague records offer a next step', () => {
+  const close = api.guideState({hasWork:true,fix:true,arrived:true,plants:true,chosen:true,tree:'T1',treeNear:true,otherTreesClose:true});
+  assert.equal(close.state, 10);
+  assert.equal(close.line, 'Check the tree number. Others are close by.');
+  const colleague = api.guideState({hasWork:true,fix:true,arrived:true,plants:true,chosen:true,tree:'T1',colleagueRecorded:true,nextTree:'T2, 4 m'});
+  assert.equal(colleague.headline, 'T1 was just recorded by a colleague');
+  assert.equal(colleague.primaryAction, 'nextTree');
+  assert.equal(colleague.secondaryAction, 'changeTree');
+  assert.equal(colleague.canRecord, false);
+});
 
 // Behavior references: live_plugin.qml:330-401; live.py:408-424.
 test('readiness enters at inclusive near and quality thresholds, retains lost fixes, and leaves beyond hysteresis', () => {
@@ -30,10 +104,11 @@ test('nearestPlants sorts by local distance and truncates to four', () => {
 });
 
 // Reference: live_plugin.qml:483-510.
-test('plant gate opens at radius, closes only beyond radius plus two, and holds for an open form', () => {
+test('plant gate opens at radius, closes only beyond radius plus three, and holds for an open form', () => {
   assert.equal(api.plantGate({}, 10, 10, false).open, true);
   assert.equal(api.plantGate({ open: true }, 12, 10, false).open, true);
-  assert.equal(api.plantGate({ open: true }, 12.01, 10, false).open, false);
+  assert.equal(api.plantGate({ open: true }, 13, 10, false).open, true);
+  assert.equal(api.plantGate({ open: true }, 13.01, 10, false).open, false);
   assert.equal(api.plantGate({ open: true }, 99, 10, true).open, true);
 });
 
@@ -245,6 +320,7 @@ test('unsent record status is independent of queued position count', () => {
   assert.equal(api.syncStatusText(0, false, false), 'All sent');
   assert.equal(api.syncStatusText(1, false, false), '1 waiting · no signal');
   assert.equal(api.guideState({hasWork:true,fix:true,arrived:true,plants:true,recorded:true,sent:false,offline:false,tree:'B01-P0101'}).line,'Saved. Sending');
+  assert.equal(api.guideState({hasWork:true,fix:true,arrived:true,plants:true,recorded:true,sent:false,offline:true,tree:'B01-P0101'}).line,'Saved on this phone');
 });
 
 test('the opened division wins over a nearer one and submitted work is never picked', () => {

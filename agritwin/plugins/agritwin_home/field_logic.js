@@ -55,6 +55,65 @@ function readingIsStale(lastReadingAt, nowMs) {
   return Number(nowMs) - Number(lastReadingAt) > 20000;
 }
 
+// Steadier position. Call once for each new GNSS reading.
+// The phone measures walking speed and direction separately from position, and they do not share its bounce:
+// they carry the position forward, and each reading then pulls it gently towards itself.
+// accuracy stays the phone's own figure (smoothed); filtering does not make the position more certain.
+function steadyPosition(state, fix) {
+  var ok = !!state && !!state.position && isFinite(Number(state.position.lat)) && isFinite(Number(state.position.lon)) && isFinite(Number(state.time));
+  if (!fix || !fix.valid || !isFinite(Number(fix.lat)) || !isFinite(Number(fix.lon))) return { position: ok ? state.position : null, accuracy: ok ? state.accuracy : 999, state: ok ? state : null, ignored: true };
+  function given(value) { return value !== null && value !== undefined && isFinite(Number(value)); }
+  var lat = Number(fix.lat), lon = Number(fix.lon), time = given(fix.time) ? Number(fix.time) : Date.now(), key = fix.key || [lat, lon, time].join(',');
+  var accuracy = given(fix.accuracy) && Number(fix.accuracy) > 0 ? Number(fix.accuracy) : 15;
+  if (ok && key === state.key) return { position: state.position, accuracy: state.accuracy, state: state, ignored: true };
+  function settle(position, acc, count, far) {
+    var next = { position: position, accuracy: acc, time: time, key: key, count: count, far: far || null };
+    return { position: position, accuracy: acc, state: next, ignored: false };
+  }
+  if (!ok || time - state.time > 20000 || time <= state.time) return settle({ lat: lat, lon: lon }, accuracy, 1);
+
+  var dt = (time - state.time) / 1000, ky = 110540, kx = Math.max(1, 111320 * Math.cos(state.position.lat * Math.PI / 180));
+  var speedKnown = given(fix.speed) && Number(fix.speed) >= 0, speed = speedKnown ? Math.min(2.5, Number(fix.speed)) : 0;
+  var moving = speedKnown && speed >= 0.4, steered = moving && given(fix.direction), east = 0, north = 0;
+  if (steered) { var heading = Number(fix.direction) * Math.PI / 180; east = Math.sin(heading) * speed * dt; north = Math.cos(heading) * speed * dt; }
+  var baseLat = state.position.lat + north / ky, baseLon = state.position.lon + east / kx;
+  var dx = (lon - baseLon) * kx, dy = (lat - baseLat) * ky, off = Math.hypot(dx, dy);
+  var smoothAccuracy = state.accuracy + (accuracy - state.accuracy) * 0.3;
+
+  // Far from where the walk can have led: a bounce, unless several readings in a row agree on the new place.
+  if (off > Math.max(6, 1.5 * state.accuracy) + (moving ? speed : 0.8) * Math.min(dt, 5)) {
+    var far = state.far, agrees = far && Math.hypot((lon - far.lon) * kx - east, (lat - far.lat) * ky - north) <= Math.max(3, accuracy * 0.5);
+    far = { lat: lat, lon: lon, count: agrees ? far.count + 1 : 1, since: agrees ? far.since : time };
+    if (far.count >= (accuracy > 12 ? 6 : 4) && time - far.since >= 3000) return settle({ lat: lat, lon: lon }, accuracy, 1);
+    return settle({ lat: baseLat, lon: baseLon }, smoothAccuracy, state.count, far);
+  }
+  // How long a reading takes to pull the position over: longer when standing still or when the signal is weak.
+  var seconds = (steered ? 6 : moving ? 2 : speedKnown && speed < 0.2 ? 10 : 5) * Math.max(0.6, Math.min(4, accuracy / 5));
+  if (!speedKnown) seconds = Math.min(seconds, 2.5);
+  var gain = Math.max(1 - Math.exp(-dt / seconds), 1 / (state.count + 1));
+  return settle({ lat: baseLat + dy * gain / ky, lon: baseLon + dx * gain / kx }, smoothAccuracy, state.count + 1);
+}
+
+function snapshotPlantRows(plants, snapshot) {
+  var old = snapshot || (plants || []).slice();
+  return old.map(function (row) {
+    var current = (plants || []).filter(function (plant) { return String(plant.id) === String(row.id); })[0];
+    return current ? Object.assign({}, row, current) : Object.assign({}, row, { done: true });
+  });
+}
+
+function sharedDonePlants(own, shared) {
+  var result = Object.assign({}, own || {});
+  Object.keys(shared || {}).forEach(function (division) { (shared[division] || []).forEach(function (id) { result[id] = true; }); });
+  return result;
+}
+
+function settleRecordedCall(queue, status) {
+  var pending = (queue || []).slice();
+  if (status === 200 || status === 417) pending.shift();
+  return pending;
+}
+
 function selectBestRecentFix(previous, current, nowMs, windowMs) {
   var window = Number(windowMs) || 10000, now = Number(nowMs) || Date.now();
   var oldValid = previous && previous.valid && isFinite(Number(previous.accuracy)) && now - Number(previous.time) >= 0 && now - Number(previous.time) <= window;
@@ -113,14 +172,15 @@ function guideState(i) {
   else if (!i.arrived) { state=6; headline='Go to ' + division; line=(i.almost ? 'About ' : '') + m + (dir ? ' ' + dir : '') + '\n' + (i.almost ? 'GPS is weak, ±' + Math.round(acc) + ' m' : 'Recording opens when you arrive'); primary='Directions'; secondary='Show division'; }
   else if (i.formOpen) { state=11; headline='QField form'; line=''; }
   else if (i.recorded) { state=12; headline=tree + ' recorded'; line=i.sent?'Sent':i.offline?'Saved on this phone':'Saved. Sending'; primary=i.nextTree?'Next tree: ' + i.nextTree:''; secondary='Add another form'; }
-  else if (i.plants && i.chosen && (i.treeNear || i.outsideReason)) { state=10; headline=tree; line=i.outsideReason?'Outside reason given':'Choose a form'; primary=''; secondary='Change tree'; }
+  else if (i.colleagueRecorded && i.chosen && !i.formOpen) { state=12; headline=tree + ' was just recorded by a colleague'; line=''; primary=i.nextTree?'Next tree: ' + i.nextTree:''; secondary='Change tree'; }
+  else if (i.plants && i.chosen && (i.treeNear || i.outsideReason)) { state=10; headline=tree; line=i.outsideReason?'Outside reason given':i.otherTreesClose?'Check the tree number. Others are close by.':'Choose a form'; primary=''; secondary='Change tree'; }
   else if (i.plants && i.chosen) { state=9; headline='Walk to ' + tree; var td=Number(i.treeDistance); var tm=td<10?td.toFixed(1)+' m':td<1000?Math.round(td)+' m':(td/1000).toFixed(1)+' km'; line=tm + (i.treeDirection ? ' ' + i.treeDirection : '')+'\nForms open when you reach the tree'; primary=''; secondary='Change tree'; tertiary='Can\'t reach it?'; }
   else if (i.plants) { state=8; headline='Choose a tree'; line=String(i.progress || '') + (i.nearestTree ? (i.nearestTreeNear ? ', you are next to ' + i.nearestTreeName : ', nearest ' + i.nearestTree) : ''); primary='Go to nearest tree'; secondary="I'm done"; }
   else { state=13; headline='Recording in ' + division; line='Choose a form'; primary=''; secondary="I'm done"; }
   if (i.offline && state >= 6 && state <= 13 && state !== 11 && state !== 12) line += (line ? '\n' : '') + 'Offline. Your work is saved on this phone.';
   var ids={ Refresh:'refresh', Start:'start', Later:'later', Retry:'retry', 'Allow location':'allowLocation', 'Show division':'showDivision', 'Show me':'showMe', Directions:'directions', 'Go to nearest tree':'nearestTree', 'Yes, finish':'done', 'Change tree':'changeTree', "Can't reach it?":'cantReach', 'Next tree:':'nextTree', 'Add another form':'anotherForm', 'Keep working':'keepWorking', "I'm done":'finish' };
   function action(text) { if(text.indexOf('Next tree:')===0)return 'nextTree'; if(text.indexOf('Add another form')===0)return 'anotherForm'; return ids[text] || ''; }
-  return { state:state, headline:headline, line:line, primary:primary, secondary:secondary, tertiary:tertiary, primaryAction:action(primary), secondaryAction:action(secondary), tertiaryAction:action(tertiary), mapAction:state===6?'showMe':'', finishing:!!i.finishing, finishBlocked:!!i.finishBlocked, gpsAccuracy:Number(i.accuracy), gpsWarning:!!i.arrived && Number(i.accuracy)>Number(i.maxAccuracy || 25) && (state===8 || state===9 || state===10 || state===13), canRecord:!!i.arrived && (!i.gpsLost || !!i.formOpen) && (state===8 || state===10 || state===11 || state===12 || state===13 || !!i.formOpen) };
+  return { state:state, headline:headline, line:line, primary:primary, secondary:secondary, tertiary:tertiary, primaryAction:action(primary), secondaryAction:action(secondary), tertiaryAction:action(tertiary), mapAction:state===6?'showMe':'', finishing:!!i.finishing, finishBlocked:!!i.finishBlocked, gpsAccuracy:Number(i.accuracy), colleagueRecorded:!!i.colleagueRecorded, gpsWarning:!!i.arrived && Number(i.accuracy)>Number(i.maxAccuracy || 25) && (state===8 || state===9 || state===10 || state===13), canRecord:!!i.arrived && (!i.gpsLost || !!i.formOpen) && !i.colleagueRecorded && (state===8 || state===10 || state===11 || state===12 || state===13 || !!i.formOpen) };
 }
 
 function nearestPlants(plants, lat, lon, limit) {
@@ -135,7 +195,7 @@ function nearestPlants(plants, lat, lon, limit) {
 function plantGate(state, distance, radius, formOpen) {
   var open = !!(state && state.open);
   if (distance >= 0 && distance <= radius) open = true;
-  else if (open && distance > radius + 2 && !formOpen) open = false;
+  else if (open && distance > radius + 3 && !formOpen) open = false;
   if (formOpen && state && state.open) open = true;
   return { open: open, outside: !!(state && state.outsideReason), allowed: open || !!(state && state.outsideReason) || !!formOpen };
 }
@@ -206,6 +266,15 @@ function bearingDegrees(from, to) {
   var y = Math.sin(dLon) * Math.cos(lat2);
   var x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
   return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+
+function smoothAngle(previous, target, factor, deadBand) {
+  var old = Number(previous), next = Number(target);
+  if (!isFinite(old)) return ((next % 360) + 360) % 360;
+  if (!isFinite(next)) return old;
+  var delta = ((next - old + 540) % 360) - 180;
+  if (Math.abs(delta) < Number(deadBand || 2)) return old;
+  return old + delta * Math.max(0, Math.min(1, Number(factor || 0.25)));
 }
 
 function radarPlacement(distance, bearing, maxDistance, size, padding) {

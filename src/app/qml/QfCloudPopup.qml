@@ -1070,7 +1070,7 @@ Popup {
       if (projectId === cloudProjectsModel.currentProjectId && !isDownloadingProject) {
         popup.isSynchronizing = false;
       }
-      transferError.hasError = hasError;
+      transferError.hasError = hasError && !(agritwinBuild && cloudConnection && !cloudConnection.isReachable);
       if (transferError.visible) {
         transferError.titleText = error.category !== "" ? error.category : error.message;
         transferError.detailsText = error.rawMessage;
