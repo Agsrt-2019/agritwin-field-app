@@ -8,8 +8,9 @@ buildscript {
     }
 
     repositories {
-        mavenCentral()
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' } // Google's mirror of Maven Central
         google()
+        mavenCentral()
     }
 
     dependencies {
@@ -21,8 +22,9 @@ apply plugin: 'com.android.application'
 
 allprojects {
     repositories {
-        mavenCentral()
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' } // Google's mirror of Maven Central
         google()
+        mavenCentral()
     }
 
     gradle.projectsEvaluated {

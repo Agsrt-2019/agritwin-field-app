@@ -207,7 +207,12 @@ jobs:
 
       - name: Package APK
         run: |
-          cmake --build "${CMAKE_BUILD_DIR}" --target apk --config ${BUILD_TYPE} || cmake --build "${CMAKE_BUILD_DIR}" --target bundle --config ${BUILD_TYPE}
+          # Library downloads can be refused for a while, so try again before giving up
+          for wait in 60 180 0; do
+            if cmake --build "${CMAKE_BUILD_DIR}" --target apk --config ${BUILD_TYPE}; then break; fi
+            if [ "$wait" = 0 ]; then exit 1; fi
+            echo "Packaging failed, trying again in ${wait} s"; sleep "$wait"
+          done
           mkdir -p /tmp/out
           find "${CMAKE_BUILD_DIR}" -name '*.apk' -path '*outputs*' -exec cp {} /tmp/out/ \;
           ls -la /tmp/out
