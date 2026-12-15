@@ -195,34 +195,51 @@ Item {
     id: mapTopControls
     z: 2
     anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.leftMargin: 20; anchors.rightMargin: 20; anchors.topMargin: root.safeTop + 16; spacing: 12
-    Row { width: parent.width; spacing: 8
-      Rectangle { visible: false; width: Math.max(0, parent.width - sync.width - 8); height: sync.height; radius: 24; color: graphite.night; border.color: graphite.nightLine
-        Row { anchors.fill: parent; anchors.leftMargin: 14; spacing: 8
-          Rectangle { width: 9; height: 9; radius: 5; color: root.ready ? graphite.leaf : root.statusText.indexOf('GPS') >= 0 ? graphite.coral : graphite.amber; anchors.verticalCenter: parent.verticalCenter }
-          Text { text: root.statusText.toUpperCase(); color: graphite.nightInk; font.pixelSize: 10; font.bold: true; font.letterSpacing: 0.5; elide: Text.ElideRight; width: parent.width - 34; anchors.verticalCenter: parent.verticalCenter }
+    // Position, division and unsent records share one row.
+    Item {
+      id: statusRow; width: parent.width; height: sync.height
+      readonly property int pillHeight: 44
+      readonly property bool narrow: width < 350 // accuracy is then shown only in the position card
+      Item {
+        id: positionTouchTarget
+        readonly property var latLon: String(root.positionRows.length ? root.positionRows[0].value : '-').split(', ')
+        width: root.selected ? latLonText.implicitWidth + (accuracy.visible ? accuracy.implicitWidth + 32 : 26) : statusRow.width - sync.width - 6; height: parent.height
+        Rectangle {
+          id: positionPill; objectName: 'positionPill'; anchors.verticalCenter: parent.verticalCenter
+          width: parent.width; height: statusRow.pillHeight; radius: height / 2; color: graphite.night; border.color: root.positionCollapsed ? graphite.nightLine : graphite.leaf
+          Text { id: latLonText; objectName: 'latLonText'; x: 13; anchors.verticalCenter: parent.verticalCenter; text: positionTouchTarget.latLon.join('\n'); color: graphite.nightInk; font.pixelSize: 11; font.bold: true }
+          Text { id: accuracy; visible: !statusRow.narrow || !root.selected; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; text: root.accuracyText; color: graphite.nightMuted; font.pixelSize: 11 }
         }
-        MouseArea { anchors.fill: parent; enabled: root.statusText === 'Allow location to continue'; onClicked: root.retryPositioningRequested() }
+        MouseArea { anchors.fill: parent; onClicked: { root.positionCollapsed = !root.positionCollapsed; settings.setValue('agritwin/position_collapsed', root.positionCollapsed); } }
       }
-      Item { id: positionTouchTarget; width: Math.max(96, parent.width - sync.width - 8); height: sync.height
-        Rectangle { id: positionPill; objectName: 'positionPill'; anchors.centerIn: parent; width: parent.width; height: 36; radius: 18; color: graphite.night; border.color: graphite.nightLine
-          Row { anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 10; spacing: 7
-            Text { text: (root.positionRows.length ? root.positionRows[0].value : '-') + ' · ' + root.accuracyText; color: graphite.nightInk; font.pixelSize: 11; font.bold: true; elide: Text.ElideRight; width: parent.width - 42; anchors.verticalCenter: parent.verticalCenter }
-            Image { source: root.positionCollapsed ? 'icons/ic_chevron_down.svg' : 'icons/ic_chevron_up.svg'; width: 18; height: 18; sourceSize.width: 36; sourceSize.height: 36; anchors.verticalCenter: parent.verticalCenter }
+      Rectangle {
+        id: clusterIndicator; objectName: 'clusterIndicator'; visible: !!root.selected
+        // "Away from Cluster 2" where it fits, else "Cluster 2" over "Away · 171 m SW".
+        readonly property var parts: String(root.clusterStatus.title).match(/^(Inside|Near|Away) (?:from )?(.+)$/)
+        readonly property bool tight: !!parts && Math.max(fullTitle.width, fullDetail.width) > textArea.width
+        readonly property string shortDetail: String(statusRow.width < 300 ? String(root.clusterStatus.detail).replace(/ [a-z-]+$/, '') : root.clusterStatus.detail).replace(/(north|south)(-?)/g, function (word) { return word.charAt(0).toUpperCase(); }).replace('east', 'E').replace('west', 'W')
+        anchors.left: positionTouchTarget.right; anchors.leftMargin: 6; anchors.right: sync.left; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
+        height: statusRow.pillHeight; radius: height / 2; color: graphite.night; border.color: graphite.nightLine
+        TextMetrics { id: fullTitle; font: clusterTitle.font; text: root.clusterStatus.title }
+        TextMetrics { id: fullDetail; font: clusterDetail.font; text: root.clusterStatus.detail }
+        Rectangle { objectName: 'clusterDot'; x: 11; width: 8; height: 8; radius: 4; anchors.verticalCenter: parent.verticalCenter; color: ({ inside: graphite.leaf, near: graphite.amber, away: graphite.coral })[root.clusterStatus.zone] || graphite.nightMuted }
+        Column {
+          id: textArea; anchors.left: parent.left; anchors.leftMargin: 25; anchors.right: parent.right; anchors.rightMargin: 9; anchors.verticalCenter: parent.verticalCenter
+          Text {
+            id: clusterTitle; objectName: 'clusterTitle'; width: parent.width
+            text: clusterIndicator.tight ? clusterIndicator.parts[2] : root.clusterStatus.title
+            color: graphite.nightInk; font.pixelSize: statusRow.width < 300 ? 11 : 12; font.bold: true; elide: Text.ElideRight
+            wrapMode: root.clusterStatus.zone === 'unknown' ? Text.WordWrap : Text.NoWrap; maximumLineCount: 2
+          }
+          Text {
+            id: clusterDetail; objectName: 'clusterDetail'; width: parent.width; visible: text.length > 0
+            text: clusterIndicator.tight ? clusterIndicator.parts[1] + (root.clusterStatus.detail ? ' · ' + clusterIndicator.shortDetail : '') : root.clusterStatus.detail
+            color: graphite.nightMuted; font.pixelSize: 11; elide: Text.ElideRight
           }
         }
-        MouseArea { anchors.fill: parent; onClicked: { root.positionCollapsed = !root.positionCollapsed; settings.setValue('agritwin/position_collapsed',root.positionCollapsed); } }
+        MouseArea { anchors.fill: parent; onClicked: root.actionRequested('showDivision', '') }
       }
-      SyncChip { id: sync; graphite: root.graphite; waiting: root.queueLength; onClicked: root.syncRequested() }
-    }
-    Rectangle {
-      id: clusterIndicator; objectName: 'clusterIndicator'; visible: !!root.selected
-      width: parent.width; height: 38; radius: 19; color: graphite.night; border.color: graphite.nightLine
-      Rectangle { objectName: 'clusterDot'; x: 14; width: 10; height: 10; radius: 5; anchors.verticalCenter: parent.verticalCenter; color: ({ inside: graphite.leaf, near: graphite.amber, away: graphite.coral })[root.clusterStatus.zone] || graphite.nightMuted }
-      Row { anchors.fill: parent; anchors.leftMargin: 34; anchors.rightMargin: 14; spacing: 8
-        Text { id: clusterTitle; objectName: 'clusterTitle'; text: root.clusterStatus.title; color: graphite.nightInk; font.pixelSize: 13; font.bold: true; elide: Text.ElideRight; width: Math.max(20, parent.width - clusterDetail.width - parent.spacing); anchors.verticalCenter: parent.verticalCenter }
-        Text { id: clusterDetail; objectName: 'clusterDetail'; visible: text.length > 0; text: root.clusterStatus.detail; color: graphite.nightMuted; font.pixelSize: 12; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter }
-      }
-      MouseArea { anchors.fill: parent; onClicked: root.actionRequested('showDivision', '') }
+      SyncChip { id: sync; anchors.right: parent.right; pillHeight: statusRow.pillHeight; graphite: root.graphite; waiting: root.queueLength; onClicked: root.syncRequested() }
     }
   }
   Item {

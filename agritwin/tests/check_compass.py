@@ -61,7 +61,12 @@ for width, height in ((320, 640), (360, 640), (360, 740), (412, 892)):
     for zone, (title, detail, colour) in states.items():
         screen.setProperty('clusterStatus', {'zone': zone, 'title': title, 'detail': detail}); run(.1)
         seen = (find('clusterTitle').property('text'), find('clusterDetail').property('text'), find('clusterDot').property('color').name())
-        check(f'{size} indicator {zone}', seen == (title, detail, colour), seen)
+        metres = detail.rsplit(' ', 1)[0] + ('' if width < 350 else ' NE')
+        small = {'inside': ('Cluster 2', 'Inside', colour), 'near': ('Cluster 2', f'Near · {metres}', colour), 'away': ('Cluster 2', f'Away · {metres}', colour)}.get(zone)
+        check(f'{size} indicator {zone}', seen == (title, detail, colour) or (width < 400 and seen == small), seen)
+        check(f'{size} {zone} is shown in full', not any(find(n).property('truncated') for n in ('clusterTitle', 'clusterDetail')), seen)
+        row = [find(n) for n in ('positionPill', 'clusterIndicator', 'syncPill')]
+        check(f'{size} position, cluster and sent state share one row', all(r.isVisible() and r.height() == 44 and box(r)[1] == box(row[0])[1] for r in row) and all(apart(row[a], row[b]) for a, b in ((0, 1), (1, 2), (0, 2))), [box(r) for r in row])
         check(f'{size} {zone} stays clear of the compass', apart(pill, compass), (box(pill), box(compass)))
         if shots: shots.mkdir(parents=True, exist_ok=True); source.angle = 42.0; screen.setProperty('compassTarget', 95.0 if zone != 'inside' else 20.0); run(1.5); window.grabWindow().save(str(shots / f'{size}_{zone}.png'))
     screen.setProperty('clusterStatus', {'zone': 'away', 'title': 'Away from ' + 'Very long cluster name ' * 4, 'detail': '1.2 km north-east'}); run(.1)
@@ -70,7 +75,7 @@ for width, height in ((320, 640), (360, 640), (360, 740), (412, 892)):
     check(f'{size} guide panel has no rotating compass icon', not any('ic_compass_arrow' in str(node.property('source') or '') for node in walk(panel)), '')
     buttons = [find('mapButton_locate'), find('mapButton_in'), find('mapButton_out')]
     def crossing():
-        parts = {'position': find('positionPill'), 'cluster': pill, 'compass': compass, 'card': find('positionCard'), 'panel': panel, 'nav': find('bottomNav'), **{b.objectName(): b for b in buttons}}
+        parts = {'position': find('positionPill'), 'sent': find('syncPill'), 'cluster': pill, 'compass': compass, 'card': find('positionCard'), 'panel': panel, 'nav': find('bottomNav'), **{b.objectName(): b for b in buttons}}
         shown = [(n, i) for n, i in parts.items() if i is not None and i.isVisible()]
         return [(a, b) for k, (a, x) in enumerate(shown) for b, y in shown[k + 1:] if not apart(x, y)]
     guide10 = screen.property('guide')

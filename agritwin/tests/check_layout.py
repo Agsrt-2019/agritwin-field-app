@@ -187,8 +187,8 @@ for name, (filename, props) in cases.items():
                                 failures.append(f"{name} {width}x{height} scale {scale}: sync pill content is not vertically centred within 1dp")
                         if abs(row_center[0] - pill_center[0]) > 1 or abs(row_center[1] - pill_center[1]) > 1:
                             failures.append(f"{name} {width}x{height} scale {scale}: sync pill row is not centred within 1dp")
-                        if abs(pill.height() - 36) > 1 or abs(sync.height() - 48) > 1:
-                            failures.append(f"{name} {width}x{height} scale {scale}: sync pill must be 36dp visual and 48dp touch height")
+                        if abs(pill.height() - (44 if position_pill else 36)) > 1 or abs(sync.height() - 48) > 1:
+                            failures.append(f"{name} {width}x{height} scale {scale}: sync pill must be 36dp visual (44dp on the map) and 48dp touch height")
                         if position_pill and abs(position_pill.height() - pill.height()) > 1:
                             failures.append(f"{name} {width}x{height} scale {scale}: position and sync pills must share visual height")
                         if position_pill:
