@@ -153,6 +153,20 @@ function compass(fromLat, fromLon, toLat, toLon) {
   return ['north','north-east','east','south-east','south','south-west','west','north-west'][Math.round((((Math.atan2(y, x) * 180 / Math.PI + 360) % 360) / 45)) % 8];
 }
 
+// Whether the worker is inside, near or away from the division. For showing only; recording has its own rules.
+// Each limit is wider on the way out than on the way in, so a wandering position does not make it flicker.
+function clusterStatus(previousZone, input) {
+  input = input || {};
+  var name = String(input.name || 'your division'), d = input.distance === undefined || input.distance === null ? NaN : Number(input.distance);
+  if (!input.fix || !isFinite(d) || d < 0) return { zone:'unknown', title:'Finding your location', detail:'' };
+  var near = Number(input.nearMeters) > 0 ? Number(input.nearMeters) : 50, zone;
+  if (d <= (previousZone === 'inside' ? 5 : 0)) zone = 'inside';
+  else if (d <= near + (previousZone === 'inside' || previousZone === 'near' ? 10 : 0)) zone = 'near';
+  else zone = 'away';
+  var metres = d < 1 ? '1 m' : d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km';
+  return { zone:zone, title:(zone === 'inside' ? 'Inside ' : zone === 'near' ? 'Near ' : 'Away from ') + name, detail:zone === 'inside' ? '' : metres + (input.direction ? ' ' + input.direction : '') };
+}
+
 function guideState(i) {
   i = i || {};
   var division = String(i.division || 'your division'), tree = String(i.tree || 'tree'), d = Number(i.distance), dir = String(i.direction || ''), acc = Number(i.accuracy), max = Number(i.maxAccuracy || 25);

@@ -5,13 +5,29 @@ import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../plugins/agritwin_home/field_logic.js', import.meta.url), 'utf8').replace(/^\.pragma library\s*/m, '');
 const context = {};
-vm.runInNewContext(`${source}\nthis.api = { readingIsStale, fitExtent, evaluateReadiness, nearestPlants, plantGate, nextPlant, outsideReasonAllowed, queueAfterCapture, flushBatch, pathTail, formScope, bearingDegrees, radarPlacement, syncStatusText, greeting, scopeFeatureForAssignment, plantsProgress, guideState, polygonDistance, distanceToDivision, compass, pickDivision, selectBestRecentFix, steadyPosition, snapshotPlantRows, sharedDonePlants, smoothAngle, settleRecordedCall };`, context);
+vm.runInNewContext(`${source}\nthis.api = { readingIsStale, fitExtent, evaluateReadiness, nearestPlants, plantGate, nextPlant, outsideReasonAllowed, queueAfterCapture, flushBatch, pathTail, formScope, bearingDegrees, radarPlacement, syncStatusText, greeting, scopeFeatureForAssignment, plantsProgress, guideState, polygonDistance, distanceToDivision, compass, pickDivision, selectBestRecentFix, steadyPosition, snapshotPlantRows, sharedDonePlants, smoothAngle, settleRecordedCall, clusterStatus };`, context);
 const api = context.api;
 
 const KX = 111320 * Math.cos(10 * Math.PI / 180);
 const reading = (east, second, extra = {}) => ({ valid: true, lat: 10, lon: 20 + east / KX, time: 1000 + second * 1000, key: String(second), accuracy: 4, speed: 0, direction: null, ...extra });
 const eastOf = result => (result.position.lon - 20) * KX;
 const follow = (readings, state = null) => readings.map(r => { const out = api.steadyPosition(state, r); state = out.state; return out; });
+
+test('cluster indicator holds both boundaries and formats unknown and long distances', () => {
+  assert.equal(api.clusterStatus('unknown',{fix:true,distance:0,name:'Oak'}).zone,'inside');
+  assert.equal(api.clusterStatus('inside',{fix:true,distance:5,name:'Oak'}).zone,'inside');
+  assert.equal(api.clusterStatus('inside',{fix:true,distance:5.1,name:'Oak'}).zone,'near');
+  assert.deepEqual(JSON.parse(JSON.stringify(api.clusterStatus('',{fix:true,distance:0.4,direction:'south',name:'Oak'}))),{zone:'near',title:'Near Oak',detail:'1 m south'});
+  assert.equal(api.clusterStatus('near',{fix:true,distance:3,name:'Oak'}).zone,'near');
+  assert.equal(api.clusterStatus('inside',{fix:true,distance:4,name:'Oak'}).detail,'');
+  assert.equal(api.clusterStatus('away',{fix:true,distance:50,name:'Oak'}).zone,'near');
+  assert.equal(api.clusterStatus('away',{fix:true,distance:50.1,name:'Oak'}).zone,'away');
+  assert.equal(api.clusterStatus('',{fix:true,name:'Oak'}).zone,'unknown');
+  assert.equal(api.clusterStatus('near',{fix:true,distance:60,name:'Oak'}).zone,'near');
+  assert.equal(api.clusterStatus('near',{fix:true,distance:60.1,name:'Oak'}).zone,'away');
+  assert.deepEqual(JSON.parse(JSON.stringify(api.clusterStatus('away',{fix:false}))),{zone:'unknown',title:'Finding your location',detail:''});
+  assert.equal(api.clusterStatus('away',{fix:true,distance:1200,direction:'north-east',name:'Oak'}).detail,'1.2 km north-east');
+});
 
 test('steady position ignores a leap but accepts a place that several readings agree on', () => {
   const still = Array.from({ length: 10 }, (_, i) => reading(0, i));

@@ -41,11 +41,13 @@ Item {
   property string guidanceDistance: ""
   property real guidanceBearing: NaN
   property real arrowRotation: NaN
+  property var clusterStatus: ({ zone:'unknown', title:'Finding your location', detail:'' })
+  property real compassTarget: NaN
   property string divisionName: root.selected ? String(root.selected.properties.division_label || root.selected.properties.label || root.selected.properties.division_name || root.selected.properties.division_id || "Division") : ""
   property int doneCount: root.selected && root.selected.properties.done_count !== undefined ? Number(root.selected.properties.done_count) : 0
   property int totalCount: root.selected && root.selected.properties.plants ? root.selected.properties.plants.length : 0
   property int nearbyCount: root.plants.length
-  readonly property real formListMaxHeight: Math.max(84, Math.min(204, Math.floor((root.height * 0.4 - 24) / 60) * 60 + 24))
+  readonly property real formListMaxHeight: Math.max(84, Math.min(204, Math.floor((root.height - 480) / 60) * 60 + 24))
   signal syncRequested()
   signal plantPickerRequested()
   signal actionRequested(string actionId, string layerId)
@@ -212,7 +214,7 @@ Item {
         }
         MouseArea { anchors.fill: parent; enabled: root.statusText === 'Allow location to continue'; onClicked: root.retryPositioningRequested() }
       }
-      Item { id: positionTouchTarget; width: Math.min(230, Math.max(96, parent.width - sync.width - northButton.width - 16)); height: sync.height
+      Item { id: positionTouchTarget; width: Math.max(96, parent.width - sync.width - 8); height: sync.height
         Rectangle { id: positionPill; objectName: 'positionPill'; anchors.centerIn: parent; width: parent.width; height: 36; radius: 18; color: graphite.night; border.color: graphite.nightLine
           Row { anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 10; spacing: 7
             Text { text: (root.positionRows.length ? root.positionRows[0].value : '-') + ' · ' + root.accuracyText; color: graphite.nightInk; font.pixelSize: 11; font.bold: true; elide: Text.ElideRight; width: parent.width - 42; anchors.verticalCenter: parent.verticalCenter }
@@ -222,11 +224,21 @@ Item {
         MouseArea { anchors.fill: parent; onClicked: { root.positionCollapsed = !root.positionCollapsed; settings.setValue('agritwin/position_collapsed',root.positionCollapsed); } }
       }
       SyncChip { id: sync; graphite: root.graphite; waiting: root.queueLength; onClicked: root.syncRequested() }
-      ToolButton { id: northButton; objectName: 'northButton'; width: 48; height: 48; padding: 0; Accessible.name: 'Point map north';
-        background: Rectangle { radius: 24; color: graphite.night; border.color: graphite.nightLine }
-        contentItem: Image { source: 'icons/ic_compass_arrow_24dp.svg'; sourceSize.width: 48; sourceSize.height: 48; rotation: root.mapSettings ? Number(root.mapSettings.rotation) : 0 }
-        onClicked: if (root.mapSettings) root.mapSettings.rotation = 0
+    }
+    Item { width: parent.width; height: compass.height
+      Rectangle {
+        id: clusterIndicator; objectName: 'clusterIndicator'; visible: !!root.selected
+        width: Math.min(parent.width - compass.width - 12, 34 + Math.max(clusterTitle.implicitWidth, clusterDetail.implicitWidth) + 16)
+        height: clusterDetail.visible ? 54 : 40; radius: 18; color: graphite.night; border.color: graphite.nightLine
+        Rectangle { objectName: 'clusterDot'; x: 14; width: 10; height: 10; radius: 5; anchors.verticalCenter: parent.verticalCenter; color: ({ inside: graphite.leaf, near: graphite.amber, away: graphite.coral })[root.clusterStatus.zone] || graphite.nightMuted }
+        Column { x: 34; width: parent.width - 34 - 12; anchors.verticalCenter: parent.verticalCenter; spacing: 1
+          Text { id: clusterTitle; objectName: 'clusterTitle'; text: root.clusterStatus.title; color: graphite.nightInk; font.pixelSize: 13; font.bold: true; elide: Text.ElideRight; width: parent.width }
+          Text { id: clusterDetail; objectName: 'clusterDetail'; visible: text.length > 0; text: root.clusterStatus.detail; color: graphite.nightMuted; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width }
+        }
+        MouseArea { anchors.fill: parent; onClicked: root.actionRequested('showDivision', '') }
       }
+      // On a very small screen the panel needs the room.
+      Compass { id: compass; objectName: 'compass'; visible: mapTopControls.y + parent.y + height + 4 <= bottomPanel.y; anchors.right: parent.right; graphite: root.graphite; positionSource: root.positionSource; targetBearing: root.compassTarget; onClicked: if (root.mapSettings) root.mapSettings.rotation = 0 }
     }
     Rectangle { visible: !root.positionCollapsed; width: Math.min(parent.width - root.metrics.touch - root.metrics.cardGap, 290); implicitHeight: positionContent.implicitHeight + 22; radius: 18; color: "#e91b1f22"; border.color: "#514a43"; clip: true
       Column { id: positionContent; anchors.fill: parent; anchors.margins: 11; spacing: 8
@@ -247,7 +259,7 @@ Item {
       }
     }
   }
-  Rectangle { id: bottomPanel; z: 2; anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: mapNav.top; anchors.bottomMargin: 12; anchors.leftMargin: 20; anchors.rightMargin: 20; height: bottomCard.implicitHeight + 34; radius: 28; color: graphite.night2; border.color: graphite.nightLine
+  Rectangle { id: bottomPanel; objectName: 'bottomPanel'; z: 2; anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: mapNav.top; anchors.bottomMargin: 12; anchors.leftMargin: 20; anchors.rightMargin: 20; height: bottomCard.implicitHeight + 34; radius: 28; color: graphite.night2; border.color: graphite.nightLine
     Column { id: bottomCard; anchors.fill: parent; anchors.margins: 17; spacing: 8
       Text { text: root.guide.headline; color: graphite.nightInk; font.pixelSize: 22; font.bold: true; wrapMode: Text.Wrap; width: parent.width }
       Text { visible: String(root.guide.line || '').length > 0 && root.guide.state !== 6 && root.guide.state !== 9; text: root.guide.line; color: graphite.nightMuted; font.pixelSize: 15; wrapMode: Text.Wrap; width: parent.width }

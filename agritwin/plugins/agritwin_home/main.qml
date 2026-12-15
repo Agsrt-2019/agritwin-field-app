@@ -674,6 +674,10 @@ Item {
     var todayAssignment = divisions.filter(function (row) { return String(row.assignment || row.key || '') === String(selectedAssignment || props.assignment || ''); })[0];
     var scopeDivisionName = String(props.division_label || props.label || props.division_name || '');
     var divisionName = String(todayAssignment && todayAssignment.title || scopeDivisionName || 'your division').replace(/\s*\([^)]*\)/g,'');
+    var sameDivision = divisionScreen.clusterStatus.assignment === String(props.assignment || '');
+    divisionScreen.clusterStatus = Object.assign({ assignment:String(props.assignment || '') }, FieldLogic.clusterStatus(sameDivision ? divisionScreen.clusterStatus.zone : '', { fix:locValid, distance:dist, direction:bearing, name:divisionName, nearMeters:rules.near_meters }));
+    // The compass marker: the chosen tree, or the division while outside it.
+    divisionScreen.compassTarget = !loc ? NaN : chosenPlant ? FieldLogic.bearingDegrees(loc, { lat:Number(chosenPlant.lat), lon:Number(chosenPlant.lon) }) : dist > 0 ? FieldLogic.bearingDegrees(loc, edge) : NaN;
     var openPlants = nearbyPlants.filter(function (p) { return !p.done; });
     fieldGuide = FieldLogic.guideState({ hasWork:true, newWork:fieldNewWork, sentBack:String(props.status || '').toLowerCase() === 'returned', due:props.due_date ? 'Due ' + String(props.due_date) : Math.max(0,plantsList.length-divisionDoneCount())+' plants', finish:finishRequested, remaining:Math.max(0,plantsList.length-divisionDoneCount()), division:divisionName, distance:dist, direction:bearing,
       accuracy:fixAccuracy, maxAccuracy:rules.max_accuracy_meters, nearMeters:rules.near_meters, fix:locValid, locationOff:!positionSource || !positionSource.active,

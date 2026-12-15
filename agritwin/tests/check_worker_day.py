@@ -86,6 +86,18 @@ js("divisionScreen.pickerOpen = false; chosenPlant = null; screen = 'today'")
 project.setDeltasCount(3); js("screen = 'signin'; fieldScope = null; activeDivision = null; unsentRecords = 0"); js("screen = 'today'"); run(0.2)
 check('Today shows records still waiting after a restart', js("return unsentRecords") == 3, js("return unsentRecords"))
 
+# The cluster indicator and the compass marker follow the worker's real position, and need no arrival.
+def stand(lat, lon): js(f"positionSource = {{active: true, positionInformation: {{latitudeValid: true, longitudeValid: true, latitude: {lat}, longitude: {lon}, haccValid: true, hacc: 4, speedValid: true, speed: 0, directionValid: false, utcDateTime: String(Math.random())}}}}; steadyFilterState = null; evaluateFieldState()")
+def shown(): return js("return [divisionScreen.clusterStatus.zone, divisionScreen.clusterStatus.title, divisionScreen.clusterStatus.detail, isFinite(divisionScreen.compassTarget) ? Math.round(divisionScreen.compassTarget) : null]")
+project.setDeltasCount(0); open_division(1, P1); run(); source_before = obj.property('positionSource'); js("chosenPlant = null")
+stand(9.998, 20.0005); seen = shown(); check('221 m south of the division shows Away, marker north', seen[0] == 'away' and seen[2] == '221 m north' and seen[3] in (0, 360), seen)
+stand(9.9998, 20.0005); seen = shown(); check('22 m away shows Near', seen[0] == 'near' and seen[2] == '22 m north', seen)
+stand(10.0003, 20.0008); seen = shown(); check('in the division shows Inside and no marker', seen[0] == 'inside' and seen[2] == '' and seen[3] is None, seen)
+stand(9.99997, 20.0005); check('3 m over the edge still shows Inside', shown()[0] == 'inside', shown())
+js("chosenPlant = {id: 'X-B', lat: 10.0001, lon: 20.0008, radius_m: 3, distance_m: 30}"); stand(10.0001, 20.0004); check('the marker points to the chosen tree', shown()[3] == 90, shown())
+js("positionSource = null; evaluateFieldState()"); js("bestRecentFix = null; evaluateFieldState()"); check('no position shows Finding your location', shown()[:2] == ['unknown', 'Finding your location'], shown())
+obj.setProperty('positionSource', source_before); js("chosenPlant = null; steadyFilterState = null")
+
 # Records must leave from every screen, not only while their division is open.
 def no_division_open(screen): projects._current_project_id = ''; projects.currentProjectIdChanged.emit(); project.setDeltasCount(3); project.push_calls.clear(); js(f"fieldScope = null; activeDivision = null; signOutAfterSync = false; screen = '{screen}'; refreshUnsentRecords()")
 js(f"todayData = {{projects: ['{P1}']}}"); no_division_open('sync')

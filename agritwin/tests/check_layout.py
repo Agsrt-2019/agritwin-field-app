@@ -91,8 +91,10 @@ def inspect(name, item, window, width, height, scale):
     for node in descendants(item):
         if not isinstance(node, QQuickItem) or not node.isVisible() or node.width() <= 0 or node.height() <= 0:
             continue
-        point = node.mapToItem(item, 0, 0)
-        right, bottom = point.x() + node.width(), point.y() + node.height()
+        # Corners, not origin plus size: parts of the compass dial are turned.
+        corners = [node.mapToItem(item, x, y) for x in (0, node.width()) for y in (0, node.height())]
+        left, top = min(c.x() for c in corners), min(c.y() for c in corners)
+        right, bottom = max(c.x() for c in corners), max(c.y() for c in corners)
         parent = node.parentItem()
         in_scroll = False
         while parent is not None and parent is not item:
@@ -100,7 +102,7 @@ def inspect(name, item, window, width, height, scale):
                 in_scroll = True
                 break
             parent = parent.parentItem()
-        if not in_scroll and (point.x() < -1 or point.y() < -1 or right > width + 1 or bottom > height + 1):
+        if not in_scroll and (left < -1 or top < -1 or right > width + 1 or bottom > height + 1):
             failures.append(f"{name} {width}x{height} scale {scale}: visible item outside screen ({node.metaObject().className()})")
         if "QQuickText" in node.metaObject().className():
             painted_width = float(node.property("paintedWidth") or 0)
