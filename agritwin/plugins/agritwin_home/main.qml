@@ -140,6 +140,7 @@ Item {
   Timer { interval: 10000; repeat: true; running: plugin.screen === 'field'; onTriggered: { plugin.persistQueue(); if (plugin.fieldReady) { if (plugin.autoSend) plugin.uploadPositions(); plugin.fetchMyPath(); } else plugin.sendWhereabouts(); plugin.ensureAutoPush(); if (plugin.autoSend && plugin.refreshUnsentRecords() && !plugin.isFeatureFormOpen() && cloudConnection && cloudConnection.isReachable) plugin.pushNow(); if (Date.now() - plugin.fieldScopeCheckedAt > 120000) plugin.loadFieldScope(); } }
   // The map screen counts unsent records as it goes; the other screens must not show an old count (0 after a restart).
   Timer { interval: 3000; repeat: true; triggeredOnStart: true; running: plugin.screen !== 'signin' && plugin.screen !== 'field'; onTriggered: plugin.refreshUnsentRecords() }
+  Timer { interval: 30000; repeat: true; running: plugin.screen !== 'signin' && plugin.screen !== 'field'; onTriggered: plugin.sendWaitingRecords() }
   // On a weak signal a request can hang for ever. Give up after 45 s so the worker can try again.
   Timer {
     interval: 3000; repeat: true; running: plugin.fieldSending || plugin.finishInFlight
@@ -715,13 +716,17 @@ Item {
   }
   // Records saved on this phone that QFieldCloud has not received yet, over all assigned projects.
   property int unsentRecords: 0
-  function refreshUnsentRecords() {
-    var ids = {}, total = 0, current = cloudProjectsModel && cloudProjectsModel.currentProject;
+  // Looks at every assigned project: after a restart no project is open, yet its records are still on the phone.
+  function projectsWithUnsentRecords() {
+    var ids = {}, found = [], current = cloudProjectsModel && cloudProjectsModel.currentProject;
     (todayData.projects || []).forEach(function (value) { var id = typeof value === 'string' ? value : (value.id || value.project_id); if (id) ids[String(id)] = true; });
-    if (current && current.id) { delete ids[String(current.id)]; total += Number(current.deltasCount) || 0; }
-    Object.keys(ids).forEach(function (id) { try { var project = cloudProjectsModel.findProject(id); if (project) total += Number(project.deltasCount) || 0; } catch (e) {} });
-    unsentRecords = total;
-    return total;
+    if (current && current.id) { delete ids[String(current.id)]; if (Number(current.deltasCount) > 0) found.push(current); }
+    Object.keys(ids).forEach(function (id) { try { var project = cloudProjectsModel.findProject(id); if (project && Number(project.deltasCount) > 0) found.push(project); } catch (e) {} });
+    return found;
+  }
+  function refreshUnsentRecords() {
+    unsentRecords = projectsWithUnsentRecords().reduce(function (total, project) { return total + Number(project.deltasCount); }, 0);
+    return unsentRecords;
   }
   function projectHasPendingChanges() { var project = cloudProjectsModel && cloudProjectsModel.currentProject; return !!project && Number(project.deltasCount) > 0; }
   function sendEverything() { uploadPositions(); pushNow(); }
@@ -1068,9 +1073,11 @@ Item {
   }
   function pushNow() {
     if (!cloudConnection || !cloudConnection.isReachable) return;
-    var project = cloudProjectsModel && cloudProjectsModel.currentProject;
-    if (project) { try { project.push(false); } catch (e) {} }
+    var current = cloudProjectsModel && cloudProjectsModel.currentProject, waiting = projectsWithUnsentRecords();
+    if (current && waiting.indexOf(current) < 0) waiting.push(current);
+    waiting.forEach(function (project) { try { project.push(false); } catch (e) { console.log('AgriTwin: could not send: ' + e); } });
   }
+  function sendWaitingRecords() { if (autoSend && token && !isFeatureFormOpen() && refreshUnsentRecords()) pushNow(); }
   function pointKey(point) { return [point.t, point.lat, point.lon].join(','); }
   // Takes sent points off the queue they came from, even when the worker has opened another map meanwhile.
   function settlePositions(projectId, worker, batch) {
@@ -1199,8 +1206,7 @@ Item {
   }
 
   function signOut() {
-    var pending = cloudProjectsModel && cloudProjectsModel.layerObserver && cloudProjectsModel.layerObserver.deltaFileWrapper ? cloudProjectsModel.layerObserver.deltaFileWrapper.count : 0;
-    pending = Number(pending || 0) + fieldQueue.length;
+    var pending = refreshUnsentRecords() + fieldQueue.length;
     if (pending > 0) {
       pendingDialog.message = 'You have ' + pending + ' unsent records or position points. Sync first?';
       pendingDialog.open();
@@ -1390,6 +1396,7 @@ Item {
       plugin.downloadNext();
     }
     function onPushFinished(projectId, isDownloadingProject, hasError, error) {
+      plugin.refreshUnsentRecords();
       if (String(projectId) === String(plugin.fieldProjectId) && !isDownloadingProject && plugin.fieldJustRecorded) {
         Qt.callLater(function () {
           var project = cloudProjectsModel && cloudProjectsModel.currentProject;
@@ -1399,7 +1406,7 @@ Item {
           plugin.evaluateFieldState();
         });
       }
-      if (plugin.signOutAfterSync && !hasError) { plugin.signOutAfterSync = false; plugin.finishSignOut(); }
+      if (plugin.signOutAfterSync && !hasError) Qt.callLater(function () { if (plugin.signOutAfterSync && !plugin.refreshUnsentRecords()) { plugin.signOutAfterSync = false; plugin.finishSignOut(); } });
     }
   }
   Connections {
@@ -1425,13 +1432,14 @@ Item {
       plugin.ensureAutoPush();
       if (cloudConnection.isReachable) {
         plugin.ensureCloudSession(true); plugin.beginDownloads(); plugin.retryRecordedPlants();
-        if (plugin.screen === 'field' && plugin.autoSend && !plugin.isFeatureFormOpen() && plugin.refreshUnsentRecords()) plugin.pushNow();
+        plugin.sendWaitingRecords();
       }
     }
     function onStatusChanged() {
       if (cloudConnection.status === QfCloudConnection.Connecting) { plugin.cloudLoginAttemptInFlight = true; cloudLoginTimeout.restart(); return; }
       if (cloudConnection.status !== QfCloudConnection.LoggedIn) return;
       cloudLoginTimeout.stop(); plugin.cloudLoginAttemptInFlight = false; plugin.cloudLoginBackoff = 3000; plugin.cloudLoginError = ''; plugin.cloudNeedsSignIn = false;
+      plugin.sendWaitingRecords();
       plugin.beginDownloads();
       if (plugin.pendingOpenProject) {
         plugin.mapDownloadError = '';
@@ -1464,10 +1472,11 @@ Item {
     title: 'Pending changes';
     standardButtons: Dialog.Yes | Dialog.No
     onAccepted: {
-      if (cloudProjectsModel && cloudProjectsModel.currentProjectId) {
-        plugin.signOutAfterSync = true;
-        cloudProjectsModel.projectPush(cloudProjectsModel.currentProjectId, true);
-      } else plugin.finishSignOut();
+      plugin.uploadPositions();
+      if (!plugin.refreshUnsentRecords()) { plugin.finishSignOut(); return; }
+      plugin.signOutAfterSync = true;
+      if (plugin.isFieldOffline()) { try { iface.mainWindow().displayToast('No connection. You will be signed out once your records are sent.'); } catch (e) {} }
+      plugin.pushNow();
     }
     onRejected: plugin.finishSignOut()
     contentItem: Text { text: pendingDialog.message; wrapMode: Text.Wrap; color: graphite.ink; padding: plugin.metrics.cardPadding; width: pendingDialog.width - plugin.metrics.cardPadding * 2 }

@@ -85,7 +85,22 @@ js("divisionScreen.pickerOpen = false; chosenPlant = null; screen = 'today'")
 # After a restart nothing has counted the unsent records yet, and Today must not say "All sent".
 project.setDeltasCount(3); js("screen = 'signin'; fieldScope = null; activeDivision = null; unsentRecords = 0"); js("screen = 'today'"); run(0.2)
 check('Today shows records still waiting after a restart', js("return unsentRecords") == 3, js("return unsentRecords"))
-project.setDeltasCount(0); run(0.2)
+
+# Records must leave from every screen, not only while their division is open.
+def no_division_open(screen): projects._current_project_id = ''; projects.currentProjectIdChanged.emit(); project.setDeltasCount(3); project.push_calls.clear(); js(f"fieldScope = null; activeDivision = null; signOutAfterSync = false; screen = '{screen}'; refreshUnsentRecords()")
+js(f"todayData = {{projects: ['{P1}']}}"); no_division_open('sync')
+js("sendEverything()"); run(0.2)
+check('"Send now" sends without a division open', project.push_calls == [False] and js("return unsentRecords") == 0, (project.push_calls, js("return unsentRecords")))
+no_division_open('today'); js("sendWaitingRecords()"); run(0.2)
+check('waiting records are sent from Today', project.push_calls == [False], project.push_calls)
+no_division_open('today'); js("autoSend = false; sendWaitingRecords()"); run(0.2)
+check('but not when automatic sending is off', project.push_calls == [], project.push_calls); js("autoSend = true")
+no_division_open('me'); js("fieldQueue = []; signOut()")
+check('signing out warns about records of a division that is not open', js("return pendingDialog.visible"))
+project.push_error = True; js("pendingDialog.accept()"); run(0.3)
+check('"Sync first" keeps the worker signed in when sending fails', project.push_calls == [False] and js("return token") == 'test', (project.push_calls, js("return screen")))
+project.push_error = False; js("signOutAfterSync = false; pendingDialog.close()"); project.setDeltasCount(0)
+projects._current_project_id = P1; projects.currentProjectIdChanged.emit()
 open_division(1, P1); run()
 
 State.mode = 'offline'; restart(); open_division(1, P1); run()
