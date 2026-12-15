@@ -19,6 +19,7 @@
 #include "qfabstractgnssreceiver.h"
 #include "qfgnsspositioninformation.h"
 
+#include <QElapsedTimer>
 #include <QGeoPositionInfoSource>
 #include <QGeoSatelliteInfoSource>
 #include <QObject>
@@ -60,6 +61,10 @@ class QfInternalGnssReceiver : public QfAbstractGnssReceiver
 
     QDateTime mPreconnectSatellitePositionTimestamp;
     bool mSatellitePositionReceived = false;
+    QDateTime mSatellitePositionTimestamp;
+    QElapsedTimer mSatellitePositionTimer;
+    bool mLastPositionFromSatellite = false;
+    bool mPositionReceived = false;
 };
 
 #endif // QFINTERNALGNSSRECEIVER_H

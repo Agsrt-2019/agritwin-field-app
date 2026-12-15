@@ -34,13 +34,11 @@ Item {
   property int queueLength: 0
   property bool positionCollapsed: false
   property bool sentBackOpen: sentBack.visible
-  readonly property real mapViewportTop: mapTopControls.y + mapTopControls.height + 36
+  readonly property real mapViewportTop: Math.max(mapTopControls.y + mapTopControls.height, mapTools.y + mapTools.height, positionCard.visible ? positionCard.y + positionCard.height : 0) + 28
   readonly property real mapViewportBottom: Math.max(mapViewportTop, bottomPanel.y - 36)
   property var positionRows: []
   property string accuracyText: "-"
   property string guidanceDistance: ""
-  property real guidanceBearing: NaN
-  property real arrowRotation: NaN
   property var clusterStatus: ({ zone:'unknown', title:'Finding your location', detail:'' })
   property real compassTarget: NaN
   property string divisionName: root.selected ? String(root.selected.properties.division_label || root.selected.properties.label || root.selected.properties.division_name || root.selected.properties.division_id || "Division") : ""
@@ -73,6 +71,7 @@ Item {
   signal retryPositioningRequested()
   signal directionsRequested()
   signal nextTreeRequested()
+  signal mapButtonPressed(string action)
   function dismissModalForBack() {
     if (picker.visible) { root.pickerOpen = false; return true; }
     if (sentBack.visible) { sentBack.visible = false; return true; }
@@ -97,16 +96,6 @@ Item {
     root.accuracyText = info && info.haccValid ? "±" + String(Math.round(info.hacc)) + " m" : "-";
   }
   Timer { interval: 1000; repeat: true; running: root.visible; onTriggered: root.refreshPositionRows() }
-  Timer {
-    interval: 120; repeat: true; running: root.visible && (root.guide.state === 6 || root.guide.state === 9)
-    onTriggered: {
-      var orientation = root.positionSource ? Number(root.positionSource.orientation) : NaN;
-      if (!isFinite(orientation) || orientation < 0 || orientation >= 360) orientation = NaN;
-      var target = Number(root.guidanceBearing);
-      if (isFinite(orientation)) target -= orientation;
-      root.arrowRotation = FieldLogic.smoothAngle(root.arrowRotation, target, 0.28, 2);
-    }
-  }
   Timer {
     interval: 700
     repeat: true
@@ -225,35 +214,62 @@ Item {
       }
       SyncChip { id: sync; graphite: root.graphite; waiting: root.queueLength; onClicked: root.syncRequested() }
     }
-    Item { width: parent.width; height: compass.height
-      Rectangle {
-        id: clusterIndicator; objectName: 'clusterIndicator'; visible: !!root.selected
-        width: Math.min(parent.width - compass.width - 12, 34 + Math.max(clusterTitle.implicitWidth, clusterDetail.implicitWidth) + 16)
-        height: clusterDetail.visible ? 54 : 40; radius: 18; color: graphite.night; border.color: graphite.nightLine
-        Rectangle { objectName: 'clusterDot'; x: 14; width: 10; height: 10; radius: 5; anchors.verticalCenter: parent.verticalCenter; color: ({ inside: graphite.leaf, near: graphite.amber, away: graphite.coral })[root.clusterStatus.zone] || graphite.nightMuted }
-        Column { x: 34; width: parent.width - 34 - 12; anchors.verticalCenter: parent.verticalCenter; spacing: 1
-          Text { id: clusterTitle; objectName: 'clusterTitle'; text: root.clusterStatus.title; color: graphite.nightInk; font.pixelSize: 13; font.bold: true; elide: Text.ElideRight; width: parent.width }
-          Text { id: clusterDetail; objectName: 'clusterDetail'; visible: text.length > 0; text: root.clusterStatus.detail; color: graphite.nightMuted; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width }
-        }
-        MouseArea { anchors.fill: parent; onClicked: root.actionRequested('showDivision', '') }
+    Rectangle {
+      id: clusterIndicator; objectName: 'clusterIndicator'; visible: !!root.selected
+      width: parent.width; height: 38; radius: 19; color: graphite.night; border.color: graphite.nightLine
+      Rectangle { objectName: 'clusterDot'; x: 14; width: 10; height: 10; radius: 5; anchors.verticalCenter: parent.verticalCenter; color: ({ inside: graphite.leaf, near: graphite.amber, away: graphite.coral })[root.clusterStatus.zone] || graphite.nightMuted }
+      Row { anchors.fill: parent; anchors.leftMargin: 34; anchors.rightMargin: 14; spacing: 8
+        Text { id: clusterTitle; objectName: 'clusterTitle'; text: root.clusterStatus.title; color: graphite.nightInk; font.pixelSize: 13; font.bold: true; elide: Text.ElideRight; width: Math.max(20, parent.width - clusterDetail.width - parent.spacing); anchors.verticalCenter: parent.verticalCenter }
+        Text { id: clusterDetail; objectName: 'clusterDetail'; visible: text.length > 0; text: root.clusterStatus.detail; color: graphite.nightMuted; font.pixelSize: 12; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter }
       }
-      // On a very small screen the panel needs the room.
-      Compass { id: compass; objectName: 'compass'; visible: mapTopControls.y + parent.y + height + 4 <= bottomPanel.y; anchors.right: parent.right; graphite: root.graphite; positionSource: root.positionSource; targetBearing: root.compassTarget; onClicked: if (root.mapSettings) root.mapSettings.rotation = 0 }
+      MouseArea { anchors.fill: parent; onClicked: root.actionRequested('showDivision', '') }
     }
-    Rectangle { visible: !root.positionCollapsed; width: Math.min(parent.width - root.metrics.touch - root.metrics.cardGap, 290); implicitHeight: positionContent.implicitHeight + 22; radius: 18; color: "#e91b1f22"; border.color: "#514a43"; clip: true
-      Column { id: positionContent; anchors.fill: parent; anchors.margins: 11; spacing: 8
-        Row { width: parent.width
-          Text { visible: !root.positionCollapsed; text: "POSITION"; color: graphite.nightInk; font.pixelSize: 10; font.bold: true; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
-          Text { visible: root.positionCollapsed; text: (root.positionRows.length ? root.positionRows[0].value : "-") + "   ·   " + root.accuracyText; color: graphite.nightInk; font.pixelSize: 11; font.bold: true; elide: Text.ElideRight; width: parent.width - 54; anchors.verticalCenter: parent.verticalCenter }
-          Item { visible: !root.positionCollapsed; width: parent.width - 98; height: 1 }
-          ToolButton { width: 44; height: 44; icon.source: root.positionCollapsed ? "icons/ic_chevron_down.svg" : "icons/ic_chevron_up.svg"; icon.color: graphite.nightInk; icon.width: 24; icon.height: 24; onClicked: { root.positionCollapsed = !root.positionCollapsed; settings.setValue("agritwin/position_collapsed", root.positionCollapsed); } }
-        }
-        Grid { visible: !root.positionCollapsed; columns: 2; columnSpacing: 16; rowSpacing: 6
-          Repeater { model: root.positionRows
-            delegate: Column { required property var modelData; width: 119; spacing: 1
-              Text { text: modelData.label; color: graphite.nightMuted; font.pixelSize: 9 }
-              Text { text: modelData.value; color: graphite.nightInk; font.pixelSize: 11; font.bold: true; elide: Text.ElideRight; width: parent.width }
-            }
+  }
+  Item {
+    id: mapTools
+    z: 3
+    anchors.left: parent.left; anchors.right: parent.right
+    anchors.top: mapTopControls.bottom; anchors.topMargin: 12
+    anchors.leftMargin: 20; anchors.rightMargin: 20
+    // The map is fitted below the compass. The stacked buttons only edge the map, so they do not count.
+    height: compass.height * compass.scale
+    readonly property bool shortLayout: y + mapButtons.stackedHeight + 4 > bottomPanel.y
+    Compass {
+      id: compass; objectName: 'compass'
+      anchors.left: parent.left; anchors.top: parent.top
+      graphite: root.graphite; positionSource: root.positionSource; targetBearing: root.compassTarget
+      scale: Math.max(0.75, Math.min(1, (bottomPanel.y - mapTools.y - 4) / 88))
+      transformOrigin: Item.TopLeft
+      visible: root.positionCollapsed && bottomPanel.y - mapTools.y >= 66
+      onClicked: if (root.mapSettings) root.mapSettings.rotation = 0
+    }
+    MapButtons {
+      id: mapButtons
+      anchors.right: parent.right; anchors.top: parent.top
+      graphite: root.graphite; metrics: root.metrics
+      horizontal: mapTools.shortLayout
+      visible: !root.pickerOpen && (root.positionCollapsed || !mapTools.shortLayout)
+      onPressed: action => root.mapButtonPressed(action)
+    }
+  }
+  // Covers the compass while open, never the buttons.
+  Rectangle {
+    id: positionCard; objectName: 'positionCard'
+    z: 4
+    visible: !root.positionCollapsed
+    x: 20; y: mapTopControls.y + mapTopControls.height + 12
+    width: Math.min(root.width - root.metrics.touch - root.metrics.cardGap - 40, 290); implicitHeight: positionContent.implicitHeight + 22; radius: 18; color: "#e91b1f22"; border.color: "#514a43"; clip: true
+    Column { id: positionContent; anchors.fill: parent; anchors.margins: 11; spacing: 8
+      Row { width: parent.width
+        Text { text: "POSITION"; color: graphite.nightInk; font.pixelSize: 10; font.bold: true; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
+        Item { width: parent.width - 98; height: 1 }
+        ToolButton { width: 44; height: 44; icon.source: "icons/ic_chevron_up.svg"; icon.color: graphite.nightInk; icon.width: 24; icon.height: 24; onClicked: { root.positionCollapsed = true; settings.setValue("agritwin/position_collapsed", true); } }
+      }
+      Grid { columns: 2; columnSpacing: 16; rowSpacing: 6
+        Repeater { model: root.positionRows
+          delegate: Column { required property var modelData; width: (positionContent.width - 16) / 2; spacing: 1
+            Text { text: modelData.label; color: graphite.nightMuted; font.pixelSize: 9 }
+            Text { text: modelData.value; color: graphite.nightInk; font.pixelSize: 11; font.bold: true; elide: Text.ElideRight; width: parent.width }
           }
         }
       }
@@ -262,11 +278,7 @@ Item {
   Rectangle { id: bottomPanel; objectName: 'bottomPanel'; z: 2; anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: mapNav.top; anchors.bottomMargin: 12; anchors.leftMargin: 20; anchors.rightMargin: 20; height: bottomCard.implicitHeight + 34; radius: 28; color: graphite.night2; border.color: graphite.nightLine
     Column { id: bottomCard; anchors.fill: parent; anchors.margins: 17; spacing: 8
       Text { text: root.guide.headline; color: graphite.nightInk; font.pixelSize: 22; font.bold: true; wrapMode: Text.Wrap; width: parent.width }
-      Text { visible: String(root.guide.line || '').length > 0 && root.guide.state !== 6 && root.guide.state !== 9; text: root.guide.line; color: graphite.nightMuted; font.pixelSize: 15; wrapMode: Text.Wrap; width: parent.width }
-      Row { visible: root.guide.state === 6 || root.guide.state === 9; width: parent.width; spacing: 8
-        Image { width: 26; height: 26; anchors.verticalCenter: parent.verticalCenter; source: 'icons/ic_compass_arrow_24dp.svg'; sourceSize.width: 52; sourceSize.height: 52; rotation: isFinite(root.arrowRotation) ? root.arrowRotation : Number(root.guidanceBearing) || 0 }
-        Text { width: parent.width - 34; text: root.guide.line; color: graphite.nightMuted; font.pixelSize: 15; wrapMode: Text.Wrap; anchors.verticalCenter: parent.verticalCenter }
-      }
+      Text { visible: String(root.guide.line || '').length > 0; text: root.guide.line; color: graphite.nightMuted; font.pixelSize: 15; wrapMode: Text.Wrap; width: parent.width }
       Text { visible: !!root.guide.gpsWarning; text: 'GPS is ±' + Math.round(Number(root.guide.gpsAccuracy)) + ' m. Wait for a better position if you can.'; color: graphite.amber; font.pixelSize: 11; wrapMode: Text.Wrap; width: parent.width }
       Item { visible: String(root.guide.line || '').length > 0 && (String(root.guide.primary || '').length > 0 || String(root.guide.secondary || '').length > 0 || !!root.guide.tertiaryAction || root.guide.state === 10 || root.guide.state === 13); width: 1; height: 8 }
       Item { id: formListViewport; width: parent.width; height: fieldFormList.height; visible: root.formsShown

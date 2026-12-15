@@ -104,6 +104,11 @@ Item {
   property var sharedPlants: ({})
   property string lastReadingKey: ''
   property double lastReadingAt: 0
+  property double lastPositionEventAt: 0
+  property double locationResumedAt: Date.now()
+  property double locationRestartedAt: 0
+  property double locationInactiveSince: 0
+  property int locationRetryDelay: 30000
   property var fieldQueue: []
   property bool fieldSending: false
   property double fieldSendingSince: 0
@@ -137,6 +142,27 @@ Item {
   Timer { interval: 2000; repeat: true; running: plugin.screen === 'field'; onTriggered: { plugin.evaluateFieldState(); plugin.ensureDivisionOverlay(); plugin.updateFieldLayers(); plugin.clearStrayDestination(); if (!plugin.isFeatureFormOpen() && !Qt.inputMethod.visible && !divisionScreen.pickerOpen && !divisionScreen.sentBackOpen && !divisionScreen.finishConfirmOpen && !plugin.activeFocus) plugin.forceActiveFocus(); } }
   Timer { interval: 3000; repeat: true; running: plugin.screen === 'today' && !!plugin.fieldScope && !!plugin.activeDivision; onTriggered: plugin.evaluateFieldState() }
   Timer { interval: 3000; repeat: true; running: plugin.screen === 'field'; onTriggered: plugin.captureCurrentPosition() }
+  Timer {
+    interval: 5000; repeat: true
+    running: !!plugin.token && Qt.application.state === Qt.ApplicationActive
+    onTriggered: plugin.rescueLocation()
+  }
+  Connections {
+    target: plugin.positionSource
+    ignoreUnknownSignals: true
+    function onPositionInformationChanged() {
+      plugin.lastPositionEventAt = Date.now();
+      plugin.locationRestartedAt = 0;
+      plugin.locationRetryDelay = 30000;
+    }
+  }
+  Connections {
+    target: Qt.application
+    ignoreUnknownSignals: true
+    function onStateChanged() {
+      if (Qt.application.state === Qt.ApplicationActive) plugin.locationResumedAt = Date.now();
+    }
+  }
   Timer { interval: 10000; repeat: true; running: plugin.screen === 'field'; onTriggered: { plugin.persistQueue(); if (plugin.fieldReady) { if (plugin.autoSend) plugin.uploadPositions(); plugin.fetchMyPath(); } else plugin.sendWhereabouts(); plugin.ensureAutoPush(); if (plugin.autoSend && plugin.refreshUnsentRecords() && !plugin.isFeatureFormOpen() && cloudConnection && cloudConnection.isReachable) plugin.pushNow(); if (Date.now() - plugin.fieldScopeCheckedAt > 120000) plugin.loadFieldScope(); } }
   // The map screen counts unsent records as it goes; the other screens must not show an old count (0 after a restart).
   Timer { interval: 3000; repeat: true; triggeredOnStart: true; running: plugin.screen !== 'signin' && plugin.screen !== 'field'; onTriggered: plugin.refreshUnsentRecords() }
@@ -691,6 +717,43 @@ Item {
     fieldStatus = fieldGuide.headline;
     divisionScreen.plantGateOpen = fieldGuide.canRecord && (!plantsList.length || divisionScreen.plantGateOpen || !!outsideReason);
     updateFieldLayers();
+  }
+  // Location updates can stop for good without any error; restart them instead of asking the worker to restart the app.
+  function rescueLocation() {
+    var positioning = iface.findItemByObjectName('positioningSettings');
+    if (!token || Qt.application.state !== Qt.ApplicationActive || !positioning || !positioning.positioningActivated || !positionSource) return;
+    var lastPositionAt = Math.max(lastPositionEventAt, locationResumedAt);
+    var result = FieldLogic.locationRescue({
+      active: !!positionSource.active,
+      lastEventAt: lastPositionEventAt,
+      resumedAt: locationResumedAt,
+      lastRestartAt: locationRestartedAt,
+      inactiveSince: locationInactiveSince,
+      retryDelay: locationRetryDelay
+    }, Date.now());
+    locationInactiveSince = result.state.inactiveSince;
+    locationRestartedAt = result.state.lastRestartAt;
+    locationRetryDelay = result.state.retryDelay;
+    if (result.action === 'activate') {
+      positionSource.active = true;
+      console.log('AgriTwin: location restarted after ' + Math.round((Date.now() - lastPositionAt) / 1000) + ' s without a position');
+    } else if (result.action === 'reconnect') {
+      if (typeof positionSource.triggerDisconnectDevice === 'function') positionSource.triggerDisconnectDevice();
+      if (typeof positionSource.triggerConnectDevice === 'function') positionSource.triggerConnectDevice();
+      console.log('AgriTwin: location restarted after ' + Math.round((Date.now() - lastPositionAt) / 1000) + ' s without a position');
+    }
+  }
+  function pressMapButton(action) {
+    var main = iface.mainWindow(), canvas = iface.mapCanvas();
+    if (action === 'locate') {
+      if (positionSource) positionSource.active = true;
+      var settingsItem = iface.findItemByObjectName('positioningSettings');
+      if (settingsItem) settingsItem.positioningActivated = true;
+      if (positionSource && positionSource.valid && main) main.jumpTo(positionSource.projectedPosition, -1, true);
+    } else if (canvas) {
+      var point = Qt.point(canvas.width / 2, canvas.height / 2);
+      if (action === 'in') canvas.zoomIn(point); else canvas.zoomOut(point);
+    }
   }
   // The worker map has its own guidance, so a destination left in the native map would only draw a second line over it.
   function clearStrayDestination() {
@@ -1257,7 +1320,6 @@ Item {
     divisions: plugin.fieldScope ? plugin.fieldScope.divisions || [] : []; selected: plugin.activeDivision
     ready: plugin.fieldReady; statusText: plugin.fieldStatus; plants: plugin.nearbyPlants; chosenPlant: plugin.chosenPlant
     guidanceDistance: String(plugin.fieldGuide.line || '').split('\n')[0].replace(/^Recording is paused\. /, '')
-    guidanceBearing: plugin.currentFix && plugin.fieldGuide.state === 9 && plugin.chosenPlant ? FieldLogic.bearingDegrees(plugin.currentFix, {lat:plugin.chosenPlant.lat,lon:plugin.chosenPlant.lon}) : plugin.currentFix && plugin.fieldGuide.state === 6 && plugin.activeDivision ? FieldLogic.bearingDegrees(plugin.currentFix, FieldLogic.distanceToDivision(plugin.activeDivision, plugin.currentFix.lat, plugin.currentFix.lon)) : NaN
     guide: plugin.fieldGuide
     onGuideChanged: {
       var state = Number(guide.state || 0);
@@ -1287,6 +1349,7 @@ Item {
     onSentBackRefreshRequested: plugin.loadSentBack()
     onBackRequested: { plugin.screen = 'today'; plugin.visible = true; }
     onRetryPositioningRequested: plugin.retryPositioning()
+    onMapButtonPressed: action => plugin.pressMapButton(action)
   }
   Item {
     id: fallbackMap; anchors.fill: parent; visible: plugin.screen === 'map'; z: 1
@@ -1313,37 +1376,16 @@ Item {
     }
     BottomNav { id: mapNav; anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: plugin.safeBottom + 16; width: parent.width; graphite: plugin.graphite; current: 'map'; onNavigate: destination => plugin.navigateTo(destination) }
   }
-  Column {
-    visible: (plugin.screen === 'map' || plugin.screen === 'field') && !plugin.isFeatureFormOpen() && !divisionScreen.pickerOpen
+  MapButtons {
+    visible: plugin.screen === 'map' && !plugin.isFeatureFormOpen()
     z: 20
     anchors.right: parent.right
     anchors.rightMargin: (iface.mainWindow() ? iface.mainWindow().sceneRightMargin : 0) + plugin.metrics.screenMargin
     anchors.top: parent.top
     anchors.topMargin: plugin.safeTop + 74
-    spacing: plugin.metrics.cardGap
-    Repeater {
-      model: [{ glyph: '◎', action: 'locate' }, { glyph: '+', action: 'in' }, { glyph: '−', action: 'out' }]
-      delegate: Rectangle {
-        required property var modelData
-        width: plugin.metrics.touch; height: plugin.metrics.touch; radius: plugin.metrics.touch / 2
-        color: plugin.graphite.night2; border.color: plugin.graphite.nightLine
-        Text { anchors.centerIn: parent; text: parent.modelData.glyph; color: plugin.graphite.nightInk; font.pixelSize: parent.modelData.action === 'locate' ? 25 : 26; font.bold: true }
-        TapHandler {
-          onTapped: {
-            var main = iface.mainWindow(), canvas = iface.mapCanvas();
-            if (modelData.action === 'locate') {
-              if (plugin.positionSource) plugin.positionSource.active = true;
-              var settingsItem = iface.findItemByObjectName('positioningSettings');
-              if (settingsItem) settingsItem.positioningActivated = true;
-              if (plugin.positionSource && plugin.positionSource.valid && main) main.jumpTo(plugin.positionSource.projectedPosition, -1, true);
-            } else if (canvas) {
-              var point = Qt.point(canvas.width / 2, canvas.height / 2);
-              if (modelData.action === 'in') canvas.zoomIn(point); else canvas.zoomOut(point);
-            }
-          }
-        }
-      }
-    }
+    graphite: plugin.graphite
+    metrics: plugin.metrics
+    onPressed: action => plugin.pressMapButton(action)
   }
   SyncScreen {
     id: syncScreen; anchors.fill: parent; visible: plugin.screen === 'sync'; graphite: plugin.graphite; queue: plugin.fieldQueue; sending: plugin.fieldSending; autoSend: plugin.autoSend; online: plugin.cloudConnection ? plugin.cloudConnection.isReachable : false; safeTop: plugin.safeTop; safeBottom: plugin.safeBottom

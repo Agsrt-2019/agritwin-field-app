@@ -16,6 +16,8 @@ Item {
   property double safeBottom: 0
   property bool gateOpen: false
   property bool reasonShown: false
+  property var orderedAt: null
+  property bool pressing: false
   property int radarSize: 160
   readonly property real desiredHeight: sheetBody.implicitHeight
   readonly property bool outsideReasonMode: reasonShown && !!chosen
@@ -34,11 +36,22 @@ Item {
     root.closed();
   }
   function refreshRows() {
-    if (!root.visible) return;
-    root.plantRows = FieldLogic.snapshotPlantRows(root.allPlants, root.plantRows);
+    if (!root.visible || root.outsideReasonMode) return;
+    var updated = FieldLogic.snapshotPlantRows(root.allPlants, root.plantRows);
+    var rowsChanged = updated.some(function (row, i) { return row.done && !root.plantRows[i].done; });
+    if (!FieldLogic.plantListShouldReorder(root.orderedAt, root.currentFix, root.pressing, rowsChanged)) {
+      root.plantRows = updated;
+      return;
+    }
+    orderNow();
   }
-  onVisibleChanged: if (visible) { reason.text = ''; root.plantRows = (root.plants || []).slice(); }
-  onAllPlantsChanged: refreshRows()
+  function orderNow() {
+    root.plantRows = (root.plants || []).slice();
+    root.orderedAt = root.currentFix ? { lat: Number(root.currentFix.lat), lon: Number(root.currentFix.lon) } : null;
+  }
+  onVisibleChanged: if (visible) { reason.text = ''; root.pressing = false; root.orderNow(); }
+  // plants is the last thing the app updates for a new position, so everything else is current by now.
+  onPlantsChanged: refreshRows()
 
   Rectangle { anchors.fill: parent; color: graphite.night2; radius: 28; border.color: graphite.nightLine; clip: true }
   Flickable {
@@ -92,6 +105,7 @@ Item {
             y: parent.height / 2 + placement.y - root.radarSize / 2 - height / 2
             enabled: !modelData.done
             onPressed: pressedPlant = modelData
+            onPressedChanged: root.pressing = pressed
             onClicked: root.selectPlant(pressedPlant || modelData)
           }
         }
@@ -118,6 +132,7 @@ Item {
             Text { id: rowDistance; anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; width: 58; horizontalAlignment: Text.AlignRight; text: Number(modelData.distance_m) < 10 ? Number(modelData.distance_m).toFixed(1) + ' m' : Math.round(Number(modelData.distance_m)) + ' m'; color: graphite.nightInk; font.pixelSize: 14; font.bold: true; elide: Text.ElideRight }
           }
           onPressed: pressedPlant = modelData
+          onPressedChanged: root.pressing = pressed
           onClicked: root.selectPlant(pressedPlant || modelData)
         }
       }

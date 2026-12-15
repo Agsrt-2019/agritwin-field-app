@@ -67,7 +67,7 @@ cases = {
     "sync_ready": ("SyncScreen.qml", {"queue": [], "online": True, "sending": False}),
     "sent_back_empty": ("SentBackScreen.qml", {"records": [], "message": "No records have been returned."}),
 }
-sizes = [(320, 640), (360, 740), (412, 915)]
+sizes = [(320, 640), (360, 640), (360, 740), (412, 892)]
 failures = []
 reported_overlaps = set()
 

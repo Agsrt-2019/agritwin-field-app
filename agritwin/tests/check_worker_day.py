@@ -65,6 +65,7 @@ js(f"config = {{ agritwinUrl: '{base}', qfieldcloudUrl: '{base}' }}; token = 'te
 
 open_division(1, P1); run()
 check('division opens with its trees', js("return activeDivision && activeDivision.properties.plants.length") == 2)
+
 js("currentFix = {lat: 10.0001, lon: 20.0005}; chosenPlant = {id: 'X-A', lat: 10.0001, lon: 20.0005, radius_m: 3, distance_m: 1}; onFieldFormSaved()"); run()
 check('saved tree counts as recorded', js("return Object.keys(donePlants)") == ['X-A'])
 
@@ -97,6 +98,33 @@ stand(9.99997, 20.0005); check('3 m over the edge still shows Inside', shown()[0
 js("chosenPlant = {id: 'X-B', lat: 10.0001, lon: 20.0008, radius_m: 3, distance_m: 30}"); stand(10.0001, 20.0004); check('the marker points to the chosen tree', shown()[3] == 90, shown())
 js("positionSource = null; evaluateFieldState()"); js("bestRecentFix = null; evaluateFieldState()"); check('no position shows Finding your location', shown()[:2] == ['unknown', 'Finding your location'], shown())
 obj.setProperty('positionSource', source_before); js("chosenPlant = null; steadyFilterState = null")
+
+# The open tree list follows a worker who walks on, but not GPS wander, and never moves under a finger.
+picker = obj.findChild(QObject, 'plantPicker')
+def plant_rows(): value = picker.property('plantRows'); return value.toVariant() if hasattr(value, 'toVariant') else value
+def rows(): return [int(row['id'][2:]) for row in plant_rows()[:5]]
+def at_tree(n): stand(10.0001, 20.0002 + n * 5 / 109600)
+done_before = js('return donePlants'); js("screen = 'field'; donePlants = {}; chosenPlant = null; var trees = []; for (var i = 0; i < 12; i++) trees.push({id: 'X-' + i, lat: 10.0001, lon: 20.0002 + i * 5 / 109600, r: 3}); activeDivision.properties.plants = trees")
+at_tree(0); js("dispatchFieldAction('changeTree', '')"); check('the list opens nearest first', rows() == [0, 1, 2, 3, 4], rows())
+at_tree(0.55); check('2.7 m does not reorder the list', rows() == [0, 1, 2, 3, 4], rows())
+picker.setProperty('pressing', True); at_tree(6.1); check('nor does a walk while a finger is down', rows() == [0, 1, 2, 3, 4], rows())
+picker.setProperty('pressing', False); at_tree(6.1); check('walking on lists the trees that are near now', rows() == [6, 7, 5, 8, 4], rows())
+js("donePlants = {'X-6': true}"); at_tree(6.1); check('a listed tree that gets recorded stays marked', [row['done'] for row in plant_rows() if row['id'] == 'X-6'] == [True], rows())
+js(f"divisionScreen.pickerOpen = false; donePlants = {json.dumps(done_before)}; screen = 'today'")
+
+# Location that goes quiet is started again by the app, with growing pauses, and only when the worker has it on.
+settings_item = win.findChild(QObject, 'positioningSettings')
+def quiet(seconds, active='true'): js(f"lastPositionEventAt = 0; locationRestartedAt = 0; locationRetryDelay = 30000; locationInactiveSince = Date.now() - {seconds} * 1000; locationResumedAt = Date.now() - {seconds} * 1000; positionSource = {{calls: [], active: {active}, triggerDisconnectDevice: function () {{ positionSource.calls.push('off'); }}, triggerConnectDevice: function () {{ positionSource.calls.push('on'); }}}}; rescueLocation()")
+win.show(); win.requestActivate(); run(0.3); check('the test app is in the foreground', js("return Qt.application.state === Qt.ApplicationActive"))
+settings_item.setProperty('positioningActivated', True)
+quiet(20); check('20 s of quiet is left alone', js("return positionSource.calls") == [], js("return positionSource.calls"))
+quiet(31); check('31 s of quiet restarts location', js("return positionSource.calls") == ['off', 'on'], js("return positionSource.calls"))
+js("rescueLocation()"); check('and not again at once', js("return positionSource.calls.length") == 2)
+js("locationRestartedAt = Date.now() - 45000; rescueLocation()"); check('the next try waits longer', js("return positionSource.calls.length") == 2)
+js("locationResumedAt = 0; locationRestartedAt = Date.now() - 61000; rescueLocation()"); check('a minute later it tries again', js("return positionSource.calls.length") == 4)
+quiet(11, 'false'); check('location that switched itself off is switched on', js("return positionSource.active") is True)
+settings_item.setProperty('positioningActivated', False); quiet(60); check('location the worker switched off stays off', js("return positionSource.calls") == [])
+obj.setProperty('positionSource', source_before); js("bestRecentFix = null; steadyFilterState = null")
 
 # Records must leave from every screen, not only while their division is open.
 def no_division_open(screen): projects._current_project_id = ''; projects.currentProjectIdChanged.emit(); project.setDeltasCount(3); project.push_calls.clear(); js(f"fieldScope = null; activeDivision = null; signOutAfterSync = false; screen = '{screen}'; refreshUnsentRecords()")

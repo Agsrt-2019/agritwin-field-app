@@ -102,6 +102,34 @@ function snapshotPlantRows(plants, snapshot) {
   });
 }
 
+// The tree list keeps its order until the worker has walked 3 m or a listed tree was recorded,
+// and never changes under a finger.
+function plantListShouldReorder(orderedAt, fix, pressing, rowsChanged) {
+  if (pressing) return false;
+  if (rowsChanged) return true;
+  if (!fix || !isFinite(Number(fix.lat)) || !isFinite(Number(fix.lon))) return false;
+  if (!orderedAt) return true;
+  var kx = 111320 * Math.cos(Number(fix.lat) * Math.PI / 180), ky = 110540;
+  return Math.hypot((Number(fix.lon) - Number(orderedAt.lon)) * kx, (Number(fix.lat) - Number(orderedAt.lat)) * ky) >= 3;
+}
+
+// Keep retry timing separate from QML so it is easy to prove the backoff rules.
+function locationRescue(state, now) {
+  state = Object.assign({ lastEventAt: 0, resumedAt: 0, lastRestartAt: 0, inactiveSince: 0, retryDelay: 30000 }, state || {});
+  now = Number(now);
+  if (!state.active) {
+    if (!state.inactiveSince) state.inactiveSince = now;
+    if (now - state.inactiveSince >= 10000) { state.inactiveSince = now; return { action: 'activate', state: state }; }
+    return { action: 'none', state: state };
+  }
+  state.inactiveSince = 0;
+  var since = Math.max(Number(state.lastEventAt) || 0, Number(state.resumedAt) || 0, Number(state.lastRestartAt) || 0);
+  if (now - since < Number(state.retryDelay || 30000)) return { action: 'none', state: state };
+  state.lastRestartAt = now;
+  state.retryDelay = Math.min(120000, Math.max(30000, Number(state.retryDelay || 30000) * 2));
+  return { action: 'reconnect', state: state };
+}
+
 function sharedDonePlants(own, shared) {
   var result = Object.assign({}, own || {});
   Object.keys(shared || {}).forEach(function (division) { (shared[division] || []).forEach(function (id) { result[id] = true; }); });

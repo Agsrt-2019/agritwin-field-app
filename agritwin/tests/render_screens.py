@@ -84,6 +84,7 @@ cases = {
  'web_only':('WebOnlyScreen.qml',{}),
  'bottom_nav':('BottomNav.qml',{'current':'today','light':True}),
  'sync_chip':('SyncChip.qml',{'waiting':2}),
+ 'map_buttons':('MapButtons.qml',{}),
  'tool_group':('ToolGroup.qml',{'items':['GPS & position details','Layers & legend','Measure','Navigate to a point','Bookmarks','Tracking','Snapping & drawing aids','Search','Settings','Message log'],'groupTitle':'TOOLS'}),
 }
 flow_inputs = [

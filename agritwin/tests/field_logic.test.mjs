@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../plugins/agritwin_home/field_logic.js', import.meta.url), 'utf8').replace(/^\.pragma library\s*/m, '');
 const context = {};
-vm.runInNewContext(`${source}\nthis.api = { readingIsStale, fitExtent, evaluateReadiness, nearestPlants, plantGate, nextPlant, outsideReasonAllowed, queueAfterCapture, flushBatch, pathTail, formScope, bearingDegrees, radarPlacement, syncStatusText, greeting, scopeFeatureForAssignment, plantsProgress, guideState, polygonDistance, distanceToDivision, compass, pickDivision, selectBestRecentFix, steadyPosition, snapshotPlantRows, sharedDonePlants, smoothAngle, settleRecordedCall, clusterStatus };`, context);
+vm.runInNewContext(`${source}\nthis.api = { readingIsStale, fitExtent, evaluateReadiness, nearestPlants, plantGate, nextPlant, outsideReasonAllowed, queueAfterCapture, flushBatch, pathTail, formScope, bearingDegrees, radarPlacement, syncStatusText, greeting, scopeFeatureForAssignment, plantsProgress, guideState, polygonDistance, distanceToDivision, compass, pickDivision, selectBestRecentFix, steadyPosition, snapshotPlantRows, plantListShouldReorder, locationRescue, sharedDonePlants, smoothAngle, settleRecordedCall, clusterStatus };`, context);
 const api = context.api;
 
 const KX = 111320 * Math.cos(10 * Math.PI / 180);
@@ -368,4 +368,27 @@ test('map fit puts every point inside the free area', () => {
 test('an old position counts as lost after 20 seconds without a new reading', () => {
   assert.equal(api.readingIsStale(1000, 20000), false);
   assert.equal(api.readingIsStale(1000, 21500), true);
+});
+
+test('picker reorders after a three metre walk or a newly recorded row, never during a press', () => {
+  const at = { lat: 12, lon: 77 };
+  assert.equal(api.plantListShouldReorder(at, { lat: 12.000009, lon: 77 }, false, false), false);
+  assert.equal(api.plantListShouldReorder(at, { lat: 12.000108, lon: 77 }, true, true), false);
+  assert.equal(api.plantListShouldReorder(at, { lat: 12.000108, lon: 77 }, false, false), true);
+  assert.equal(api.plantListShouldReorder(at, at, false, true), true);
+});
+
+test('location rescue activates only after ten seconds, reconnects after silence and backs off', () => {
+  let state = { active: false };
+  let result = api.locationRescue(state, 1000); state = result.state;
+  assert.equal(result.action, 'none');
+  result = api.locationRescue(state, 11000); state = result.state;
+  assert.equal(result.action, 'activate');
+  state = { active: true, lastEventAt: 1000, resumedAt: 0, lastRestartAt: 0, retryDelay: 30000 };
+  result = api.locationRescue(state, 30999); assert.equal(result.action, 'none');
+  result = api.locationRescue(state, 31000); state = result.state;
+  assert.equal(result.action, 'reconnect');
+  assert.equal(state.retryDelay, 60000);
+  assert.equal(api.locationRescue(state, 90000).action, 'none');
+  assert.equal(api.locationRescue({ ...state, lastEventAt: 90000, lastRestartAt: 0, retryDelay: 30000 }, 119999).action, 'none');
 });

@@ -224,6 +224,7 @@ class Iface(QObject):
     @Slot(str, str)
     def finishProjectLoad(self, path, name): project_obj.setLoaded(True); self.loadProjectEnded.emit(path, name)
 iface, settings = Iface(), Settings()
+for owned in (project, project_obj): QtQml.QQmlEngine.setObjectOwnership(owned, QtQml.QQmlEngine.ObjectOwnership.CppOwnership)  # the script engine must not collect them
 QtQml.qmlRegisterType(CloudConnection, 'org.qfield.core', 1, 0, 'QfCloudConnection')
 QtQml.qmlRegisterModule('org.qfield', 1, 0)
 import ctypes, glob, re, subprocess
@@ -416,7 +417,7 @@ if obj:
     back_navigation_ok = obj.property('screen') == 'today'
     print('field back returns to today:', back_navigation_ok)
 else: back_navigation_ok = False
-screen_files = ['SignInScreen.qml', 'TodayScreen.qml', 'DivisionMapScreen.qml', 'PlantPicker.qml', 'SentBackScreen.qml', 'WebOnlyScreen.qml', 'SyncScreen.qml', 'MeScreen.qml', 'BottomNav.qml', 'SyncChip.qml', 'ToolGroup.qml']
+screen_files = ['SignInScreen.qml', 'TodayScreen.qml', 'DivisionMapScreen.qml', 'PlantPicker.qml', 'MapButtons.qml', 'SentBackScreen.qml', 'WebOnlyScreen.qml', 'SyncScreen.qml', 'MeScreen.qml', 'BottomNav.qml', 'SyncChip.qml', 'ToolGroup.qml']
 screen_failures = []
 loaded_screens = []
 graphite_component = QQmlComponent(eng, QUrl.fromLocalFile(os.path.join(plugin_dir, 'Graphite.qml')))
@@ -430,6 +431,7 @@ for filename in screen_files:
         'TodayScreen.qml': {'divisions': [], 'workerName': 'Worker'},
         'DivisionMapScreen.qml': {'divisions': [], 'plants': [], 'formLayers': [], 'positionPoints': [], 'currentFix': None},
         'PlantPicker.qml': {'plants': [], 'formLayers': [], 'currentFix': None},
+        'MapButtons.qml': {},
         'SyncScreen.qml': {'queue': [], 'online': False},
         'MeScreen.qml': {'name': 'Worker', 'username': 'worker'},
         'SentBackScreen.qml': {'records': []},

@@ -18,6 +18,9 @@
 #include "qfinternalgnssreceiver.h"
 #include "qfpositioningsource.h"
 
+#include <cmath>
+#include <limits>
+
 
 QfInternalGnssReceiver::QfInternalGnssReceiver( QObject *parent )
   : QfAbstractGnssReceiver( parent )
@@ -73,6 +76,10 @@ void QfInternalGnssReceiver::handleConnectDevice()
   {
     // Capture previous satellite position capture to keep track of _new_ satellite position for this session
     mSatellitePositionReceived = false;
+    mSatellitePositionTimestamp = QDateTime();
+    mSatellitePositionTimer.invalidate();
+    mLastPositionFromSatellite = false;
+    mPositionReceived = false;
     const QGeoPositionInfo satellitePosition = mGeoPositionSource->lastKnownPosition( true );
     mPreconnectSatellitePositionTimestamp = satellitePosition.isValid() ? satellitePosition.timestamp() : QDateTime();
 
@@ -98,13 +105,32 @@ void QfInternalGnssReceiver::handlePositionUpdated( const QGeoPositionInfo &posi
     }
   }
 
-  const QGeoPositionInfo pickedPositionInfo = mSatellitePositionReceived ? satellitePosition : positionInfo;
+  // The last satellite position never expires by itself: without satellites (indoors, under trees)
+  // the phone's other positions must take over instead of repeating an old one for ever
+  if ( mSatellitePositionReceived
+       && satellitePosition.isValid()
+       && ( !mSatellitePositionTimer.isValid() || satellitePosition.timestamp() != mSatellitePositionTimestamp ) )
+  {
+    mSatellitePositionTimestamp = satellitePosition.timestamp();
+    mSatellitePositionTimer.start();
+  }
+
+  const bool useSatellitePosition = mSatellitePositionReceived
+                                    && satellitePosition.isValid()
+                                    && mSatellitePositionTimer.isValid()
+                                    && !mSatellitePositionTimer.hasExpired( 10000 );
+  const bool sourceChanged = mPositionReceived && useSatellitePosition != mLastPositionFromSatellite;
+  const QGeoPositionInfo pickedPositionInfo = useSatellitePosition ? satellitePosition : positionInfo;
   if ( mLastGnssPositionValid && !pickedPositionInfo.coordinate().isValid() )
   {
     return;
   }
+  if ( mPositionReceived && pickedPositionInfo.timestamp() < mLastGnssPositionInformation.utcDateTime() && !sourceChanged )
+  {
+    return;
+  }
 
-  bool updatePositionInformation = false;
+  bool updatePositionInformation = sourceChanged;
 
   double latitude = mLastGnssPositionInformation.latitude();
   if ( !qgsDoubleNear( pickedPositionInfo.coordinate().latitude(), latitude ) )
@@ -147,10 +173,26 @@ void QfInternalGnssReceiver::handlePositionUpdated( const QGeoPositionInfo &posi
     return value;
   };
 
-  const double speed = updateAttribute( QGeoPositionInfo::GroundSpeed, mLastGnssPositionInformation.speed() );
-  const double direction = updateAttribute( QGeoPositionInfo::Direction, mLastGnssPositionInformation.direction() );
-  const double hacc = updateAttribute( QGeoPositionInfo::HorizontalAccuracy, mLastGnssPositionInformation.hacc() );
-  const double vacc = updateAttribute( QGeoPositionInfo::VerticalAccuracy, mLastGnssPositionInformation.vacc() );
+  std::function<double( QGeoPositionInfo::Attribute, double )> updateFallbackAttribute =
+    [&pickedPositionInfo, &updatePositionInformation, &updateAttribute]( QGeoPositionInfo::Attribute attribute, double value ) -> double {
+    if ( pickedPositionInfo.hasAttribute( attribute ) )
+    {
+      return updateAttribute( attribute, value );
+    }
+
+    if ( !std::isnan( value ) )
+    {
+      updatePositionInformation = true;
+    }
+    return std::numeric_limits<double>::quiet_NaN();
+  };
+
+  const bool fallbackFromSatellite = mSatellitePositionReceived && !useSatellitePosition;
+  const auto &updatePickedAttribute = fallbackFromSatellite ? updateFallbackAttribute : updateAttribute;
+  const double speed = updatePickedAttribute( QGeoPositionInfo::GroundSpeed, mLastGnssPositionInformation.speed() );
+  const double direction = updatePickedAttribute( QGeoPositionInfo::Direction, mLastGnssPositionInformation.direction() );
+  const double hacc = updatePickedAttribute( QGeoPositionInfo::HorizontalAccuracy, mLastGnssPositionInformation.hacc() );
+  const double vacc = updatePickedAttribute( QGeoPositionInfo::VerticalAccuracy, mLastGnssPositionInformation.vacc() );
   const double verticalSpeed = updateAttribute( QGeoPositionInfo::VerticalSpeed, mLastGnssPositionInformation.verticalSpeed() );
   const double magneticVariation = updateAttribute( QGeoPositionInfo::MagneticVariation, mLastGnssPositionInformation.magneticVariation() );
   // A worker standing still must not look like a lost signal: pass on newer timestamps too
@@ -173,6 +215,8 @@ void QfInternalGnssReceiver::handlePositionUpdated( const QGeoPositionInfo &posi
                                                               verticalSpeed,
                                                               magneticVariation,
                                                               0, mGeoPositionSource->sourceName() );
+    mPositionReceived = true;
+    mLastPositionFromSatellite = useSatellitePosition;
     emit lastGnssPositionInformationChanged( mLastGnssPositionInformation );
   }
 }
