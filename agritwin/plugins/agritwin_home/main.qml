@@ -138,6 +138,8 @@ Item {
   Timer { interval: 3000; repeat: true; running: plugin.screen === 'today' && !!plugin.fieldScope && !!plugin.activeDivision; onTriggered: plugin.evaluateFieldState() }
   Timer { interval: 3000; repeat: true; running: plugin.screen === 'field'; onTriggered: plugin.captureCurrentPosition() }
   Timer { interval: 10000; repeat: true; running: plugin.screen === 'field'; onTriggered: { plugin.persistQueue(); if (plugin.fieldReady) { if (plugin.autoSend) plugin.uploadPositions(); plugin.fetchMyPath(); } else plugin.sendWhereabouts(); plugin.ensureAutoPush(); if (plugin.autoSend && plugin.refreshUnsentRecords() && !plugin.isFeatureFormOpen() && cloudConnection && cloudConnection.isReachable) plugin.pushNow(); if (Date.now() - plugin.fieldScopeCheckedAt > 120000) plugin.loadFieldScope(); } }
+  // The map screen counts unsent records as it goes; the other screens must not show an old count (0 after a restart).
+  Timer { interval: 3000; repeat: true; triggeredOnStart: true; running: plugin.screen !== 'signin' && plugin.screen !== 'field'; onTriggered: plugin.refreshUnsentRecords() }
   // On a weak signal a request can hang for ever. Give up after 45 s so the worker can try again.
   Timer {
     interval: 3000; repeat: true; running: plugin.fieldSending || plugin.finishInFlight
@@ -881,7 +883,7 @@ Item {
     case 'directions': openFieldDirections(); break;
     case 'nearestTree': var nearest = nearbyPlants.filter(function (p) { return !p.done; })[0]; if (nearest) choosePlant(nearest); break;
     case 'done': finishDivision(activeDivision); break;
-    case 'changeTree': clearRecordedState(); divisionScreen.pickerOpen = true; break;
+    case 'changeTree': clearRecordedState(); divisionScreen.pickerReasonShown = false; divisionScreen.pickerOpen = true; break;
     case 'cantReach': clearRecordedState(); divisionScreen.pickerReasonShown = true; divisionScreen.pickerOpen = true; break;
     case 'nextTree': advanceToNextTree(); break;
     case 'anotherForm': clearRecordedState(); divisionScreen.formListOpen = true; break;

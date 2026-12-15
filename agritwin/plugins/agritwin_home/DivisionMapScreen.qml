@@ -59,6 +59,8 @@ Item {
   property bool formListOpen: false
   property bool workerOutsideViewport: false
   property string errorText: ''
+  // Asking why a tree cannot be reached lasts only as long as that panel is open.
+  onPickerOpenChanged: if (!pickerOpen) pickerReasonShown = false
   signal plantSelected(var plant)
   signal divisionSelected(var division)
   signal formRequested(var plant, string outsideReason, string layerId)

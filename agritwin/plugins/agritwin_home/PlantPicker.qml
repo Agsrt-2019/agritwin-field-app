@@ -37,7 +37,7 @@ Item {
     if (!root.visible) return;
     root.plantRows = FieldLogic.snapshotPlantRows(root.allPlants, root.plantRows);
   }
-  onVisibleChanged: if (visible) root.plantRows = (root.plants || []).slice()
+  onVisibleChanged: if (visible) { reason.text = ''; root.plantRows = (root.plants || []).slice(); }
   onAllPlantsChanged: refreshRows()
 
   Rectangle { anchors.fill: parent; color: graphite.night2; radius: 28; border.color: graphite.nightLine; clip: true }

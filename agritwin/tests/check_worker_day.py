@@ -68,6 +68,26 @@ check('division opens with its trees', js("return activeDivision && activeDivisi
 js("currentFix = {lat: 10.0001, lon: 20.0005}; chosenPlant = {id: 'X-A', lat: 10.0001, lon: 20.0005, radius_m: 3, distance_m: 1}; onFieldFormSaved()"); run()
 check('saved tree counts as recorded', js("return Object.keys(donePlants)") == ['X-A'])
 
+# "Can't reach it?" must not stick: closing that panel in any way, "Change tree" has to list the trees again.
+tree_b = "{id: 'X-B', lat: 10.0001, lon: 20.0005, radius_m: 3, distance_m: 9}"
+reason_field = obj.findChild(QObject, 'outsideReasonField')
+js(f"screen = 'field'; chosenPlant = {tree_b}; dispatchFieldAction('cantReach', '')")
+check('"Can\'t reach it?" asks for a reason', js("return divisionScreen.pickerOpen && divisionScreen.pickerReasonShown"))
+reason_field.setProperty('text', 'flooded row')
+js("divisionScreen.pickerOpen = false"); js("dispatchFieldAction('changeTree', '')")
+check('"Change tree" lists the trees after "Can\'t reach it?"', js("return divisionScreen.pickerOpen && !divisionScreen.pickerReasonShown"))
+js("divisionScreen.pickerOpen = false"); js("dispatchFieldAction('cantReach', '')")
+check('a reason typed for one tree is not kept for the next', reason_field.property('text') == '', reason_field.property('text'))
+js("divisionScreen.dismissModalForBack(); recordedNextPlant = null; advanceToNextTree()")
+check('the next-tree list is not the reason panel', js("return divisionScreen.pickerOpen && !divisionScreen.pickerReasonShown"))
+js("divisionScreen.pickerOpen = false; chosenPlant = null; screen = 'today'")
+
+# After a restart nothing has counted the unsent records yet, and Today must not say "All sent".
+project.setDeltasCount(3); js("screen = 'signin'; fieldScope = null; activeDivision = null; unsentRecords = 0"); js("screen = 'today'"); run(0.2)
+check('Today shows records still waiting after a restart', js("return unsentRecords") == 3, js("return unsentRecords"))
+project.setDeltasCount(0); run(0.2)
+open_division(1, P1); run()
+
 State.mode = 'offline'; restart(); open_division(1, P1); run()
 check('recorded trees survive a restart without internet', js("return Object.keys(donePlants)") == ['X-A'], js("return Object.keys(donePlants)"))
 check('the division still opens without internet', js("return !!activeDivision") is True)
